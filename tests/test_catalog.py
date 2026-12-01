@@ -1,3 +1,4 @@
+import json
 import sqlite3
 import tempfile
 import unittest
@@ -147,6 +148,196 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(
             self.client.get("/api/catalog").json["items"][0]["name"], "second"
         )
+
+    def test_daily_discovery_proof_fallback_and_permanent_veto(self):
+        spec = feeds.source(
+            "test-archive",
+            "test",
+            "https://archive.example.org/index",
+            "packages",
+            driver="apt",
+            distro="debian",
+        )
+        url = "https://mirror.example.org/index"
+        proof = "https://archive.example.org/mirrors"
+        with self.db() as con:
+            catalog.add_source(con, spec)
+        endpoint = "/api/admin/catalog/sources"
+        with (
+            patch.object(catalog.distro, "discover", return_value=[(url, proof)]),
+            patch.object(
+                catalog.distro,
+                "verify_mirror",
+                return_value="İmza ve kapsam doğrulandı",
+            ) as verify,
+            patch.object(feeds, "discover", return_value=[]),
+            patch.object(catalog.time, "time", return_value=100),
+        ):
+            self.assertTrue(catalog.discover_daily(self.db))
+            self.assertFalse(catalog.discover_daily(self.db))
+            self.assertTrue(catalog.verify_one(self.db, {}))
+            self.assertFalse(catalog.verify_one(self.db, {}))
+            state = self.client.get(endpoint).json["discovery"]
+            self.assertEqual(
+                (state["automatic"], state["last"], state["next"]), (1, 100, 86500)
+            )
+            cid = state["recent"][0]["id"]
+            verify.assert_called_once()
+
+            def fetch(_spec, address, previous):
+                if address != url:
+                    raise OSError("primary offline")
+                return "t", [{"package": "postgresql-16"}]
+
+            with patch.object(catalog.distro, "collect", side_effect=fetch):
+                catalog.refresh_one(self.db, "distro")
+            with self.db() as con:
+                self.assertEqual(
+                    con.execute(
+                        "SELECT active_url FROM catalog_sources WHERE key=?",
+                        (spec["key"],),
+                    ).fetchone()[0],
+                    url,
+                )
+            self.assertEqual(
+                self.client.post(
+                    endpoint + "/" + str(cid), json={"decision": "reject"}
+                ).status_code,
+                200,
+            )
+            catalog.publish(self.db, spec, url, "t", 105, "late", [])
+        with (
+            patch.object(catalog.time, "time", return_value=90000),
+            patch.object(catalog.distro, "discover", return_value=[(url, proof)]),
+            patch.object(feeds, "discover", return_value=[]),
+        ):
+            self.assertTrue(catalog.discover_daily(self.db))
+            self.assertFalse(catalog.verify_one(self.db, {}))
+        with self.db() as con:
+            self.assertEqual(
+                tuple(
+                    con.execute(
+                        "SELECT active_url,token FROM catalog_sources WHERE key=?",
+                        (spec["key"],),
+                    ).fetchone()
+                ),
+                (None, "t"),
+            )
+            self.assertEqual(
+                con.execute(
+                    "SELECT status FROM catalog_candidates WHERE id=?", (cid,)
+                ).fetchone()[0],
+                "rejected",
+            )
+
+    def test_project_recheck_keeps_record_on_outage_and_withdraws_on_mismatch(self):
+        key = "project:abc"
+        url = "https://api.github.com/repos/demo/abc/releases/latest"
+        with self.db() as con:
+            catalog.candidate(con, key, url, "https://api.pgxn.org/dist/abc.json")
+        with (
+            patch.object(feeds, "verify_candidate", return_value="Proje doğrulandı"),
+            patch.object(catalog.time, "time", return_value=100),
+        ):
+            self.assertTrue(catalog.verify_one(self.db, {}))
+        with self.db() as con:
+            project = json.loads(
+                con.execute(
+                    "SELECT spec FROM catalog_sources WHERE key LIKE 'project:%'"
+                ).fetchone()[0]
+            )
+        catalog.publish(self.db, project, url, None, 101, "abc", [{"name": "abc"}])
+        with (
+            patch.object(
+                feeds, "verify_candidate", side_effect=TimeoutError("Zaman aşımı")
+            ),
+            patch.object(catalog.time, "time", return_value=86600),
+        ):
+            self.assertTrue(catalog.verify_one(self.db, {}))
+        recent = self.client.get("/api/admin/catalog/sources").json["discovery"][
+            "recent"
+        ]
+        self.assertEqual(
+            (recent[0]["verified"], recent[0]["issue"]), (100, "Zaman aşımı")
+        )
+        with (
+            patch.object(
+                feeds, "verify_candidate", side_effect=ValueError("Sahip değişti")
+            ),
+            patch.object(catalog.time, "time", return_value=90600),
+        ):
+            self.assertTrue(catalog.verify_one(self.db, {}))
+        with self.db() as con:
+            self.assertEqual(
+                con.execute(
+                    "SELECT status FROM catalog_candidates WHERE key=?", (key,)
+                ).fetchone()[0],
+                "pending",
+            )
+            self.assertIsNone(
+                con.execute(
+                    "SELECT 1 FROM catalog_sources WHERE key=?", (project["key"],)
+                ).fetchone()
+            )
+            self.assertEqual(
+                con.execute(
+                    "SELECT count(*) FROM catalog_facts WHERE key=?", (project["key"],)
+                ).fetchone()[0],
+                1,
+            )
+
+    def test_admin_decision_during_automatic_verification_wins(self):
+        route = "/api/admin/catalog/sources"
+        with self.db() as con:
+            catalog.candidate(
+                con,
+                "project:abc",
+                "https://api.github.com/repos/demo/abc/releases/latest",
+                "https://api.pgxn.org/dist/abc.json",
+            )
+        cid = self.client.get(route).json["candidates"][0]["id"]
+
+        def reviewer(*args, **kwargs):
+            self.assertEqual(
+                self.client.post(
+                    f"{route}/{cid}", json={"decision": "reject"}
+                ).status_code,
+                200,
+            )
+            return "Proje doğrulandı"
+
+        with patch.object(feeds, "verify_candidate", side_effect=reviewer):
+            self.assertTrue(catalog.verify_one(self.db, {}))
+        self.assertEqual(self.client.get(route).json["discovery"]["automatic"], 0)
+        self.assertFalse(catalog.verify_one(self.db, {}))
+
+    def test_legacy_decisions_migrate_without_reopening_rejected_sources(self):
+        with self.db() as con:
+            con.execute("DROP TABLE catalog_candidates")
+            con.execute("""CREATE TABLE catalog_candidates(id INTEGER PRIMARY KEY,key TEXT,url TEXT,
+                evidence TEXT,status TEXT DEFAULT 'pending', UNIQUE(key,url))""")
+            for cid, status in enumerate(("pending", "approved", "rejected"), 1):
+                con.execute(
+                    "INSERT INTO catalog_candidates VALUES(?,?,?,?,?)",
+                    (
+                        cid,
+                        "project:ext",
+                        f"https://github.com/demo/ext{cid}",
+                        "https://api.pgxn.org/dist/ext.json",
+                        status,
+                    ),
+                )
+            catalog.setup(con)
+            catalog.setup(con)
+            self.assertEqual(
+                [
+                    tuple(r)
+                    for r in con.execute(
+                        "SELECT id,status,due FROM catalog_candidates ORDER BY id"
+                    )
+                ],
+                [(1, "pending", 0), (2, "approved", 0), (3, "rejected", 0)],
+            )
 
     def test_missing_approval_and_working_failover(self):
         spec = self.add()

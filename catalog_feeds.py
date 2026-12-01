@@ -4,14 +4,14 @@ import hashlib
 import ipaddress
 import json
 import re
-import socket
 from datetime import date
 from html import unescape
 from html.parser import HTMLParser
-from urllib.parse import urljoin, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.parse import unquote, urljoin, urlsplit
 
 from bs4 import BeautifulSoup
+
+import distro_io
 
 DAY = 86400
 WEEK = 7 * DAY
@@ -90,25 +90,48 @@ def head_info(body, url):
     ]
 
 
-def core_identity(url, body, previous_title, endpoint=None):
-    if core_equivalents(url):
-        doc = BeautifulSoup(body.decode(), "html.parser")
-        version = re.search(r"release-(\d+)-(\d+)", url)
-        heading = doc.select_one("#docContent div.sect1 h2")
-        return heading and re.search(
-            r"\bRelease\s+" + version[1] + r"\." + version[2] + r"(?:\s*#)?$",
+def core_document_id(url):
+    path = urlsplit(url).path
+    release = re.fullmatch(r"/docs/(\d+)/release-\1(?:-(\d+))?\.html", path)
+    if release:
+        return "release", release[1] + (("." + release[2]) if release[2] else "")
+    cve = re.fullmatch(r"/(?:support/)?security/(CVE-\d{4}-\d+)/?", path)
+    if cve:
+        return "cve", cve[1]
+    return None
+
+
+def core_document_area(identity, body):
+    doc = BeautifulSoup(body.decode(), "html.parser")
+    kind, identifier = identity
+    if kind == "release":
+        area = doc.select_one("#docContent div.sect1")
+        heading = area.select_one("h2") if area else None
+        valid = heading and re.search(
+            r"\bRelease\s+" + re.escape(identifier) + r"(?:\s*#)?$",
             heading.get_text(" ", strip=True),
         )
+    else:
+        area = doc.select_one("#pgContentWrap")
+        valid = (
+            area
+            and area.select_one("table")
+            and any(
+                re.search(
+                    r"\b" + re.escape(identifier) + r"\b", h.get_text(" ", strip=True)
+                )
+                for h in area.select("h1,h2")
+            )
+        )
+    return area if valid else None
+
+
+def core_identity(url, body, previous_title, endpoint=None):
+    if identity := core_document_id(url):
+        return core_document_area(identity, body) is not None
     endpoint = endpoint or url
     title, links = head_info(body, endpoint)
     path = urlsplit(url).path
-    if match := re.search(r"/(CVE-\d{4}-\d+)/?$", path):
-        doc = BeautifulSoup(body.decode(), "html.parser")
-        identity = any(
-            match[1] in h.get_text(" ", strip=True)
-            for h in doc.select("#pgContentWrap h1,#pgContentWrap h2")
-        )
-        return identity and bool(doc.select_one("#pgContentWrap table"))
     if url == PG + "/versions.json" and urlsplit(endpoint).path == path:
         records = json.loads(body)
         return (
@@ -130,26 +153,7 @@ def core_identity(url, body, previous_title, endpoint=None):
 def read(url):
     if not public_url(url):
         raise ValueError("Kaynak HTTPS adresi geçersiz")
-    origin = urlsplit(url).netloc
-    addresses = socket.getaddrinfo(urlsplit(url).hostname, 443, type=socket.SOCK_STREAM)
-    if not addresses or any(
-        not ipaddress.ip_address(a[4][0]).is_global for a in addresses
-    ):
-        raise ValueError("Kaynak genel ağ adresi değil")
-
-    class Redirect(HTTPRedirectHandler):
-        def redirect_request(self, req, fp, code, msg, headers, newurl):
-            if not public_url(newurl) or urlsplit(newurl).netloc != origin:
-                raise ValueError("Başka kaynağa yönlendirme onaylanmadı")
-            return super().redirect_request(req, fp, code, msg, headers, newurl)
-
-    req = Request(
-        url,
-        headers={
-            "User-Agent": "PostgresGundem/1.3 (+https://github.com/EnezMutluoglu/postgres-gundem)"
-        },
-    )
-    with build_opener(Redirect()).open(req, timeout=18) as response:
+    with distro_io.request(url, timeout=18) as response:
         body = response.read(8_000_001)
     if len(body) > 8_000_000:
         raise ValueError("Kaynak boyut sınırı aşıldı")
@@ -187,12 +191,14 @@ def seeds():
             "PGXN eklenti dizini",
             MASTER + "/extension/",
             "extension-index",
+            interval=DAY,
         ),
         source(
             "pgxn-distributions",
             "PGXN dağıtım dizini",
             MASTER + "/dist/",
             "distribution-index",
+            interval=DAY,
         ),
     ]
 
@@ -253,28 +259,13 @@ def pgxn_records(meta, spec, url):
     if str(meta.get("name", "")).casefold() != spec["name"].casefold():
         raise ValueError("PGXN dağıtım adı doğrulanamadı")
     if not meta.get("version"):
-        # A plain PGXN mirror serves a version list at dist/foo.json, unlike its API.
-        releases = meta.get("releases", {})
-        versions = (
-            releases.get("stable")
-            or releases.get("testing")
-            or releases.get("unstable")
-            or []
-        )
-        if not versions or not ID.fullmatch(versions[0]["version"]):
-            raise ValueError("PGXN dağıtım sürümü okunamadı")
-        url = url[:-5] + "/" + versions[0]["version"] + "/META.json"
-        meta = json.loads(read(url))
-        if str(meta.get("name", "")).casefold() != spec["name"].casefold():
-            raise ValueError("PGXN sürüm kaydı doğrulanamadı")
+        raise ValueError("PGXN dağıtım sürümü okunamadı")
     resources = meta.get("resources") or {}
     homepage = resources.get("homepage", "")
     repo = resources.get("repository", {})
-    upstream = [
-        u
-        for u in (homepage, repo.get("web") if isinstance(repo, dict) else None)
-        if public_url(u)
-    ]
+    repo_web = repo.get("web") if isinstance(repo, dict) else None
+    repo_url = github_repository(repo.get("url")) if isinstance(repo, dict) else None
+    upstream = [u for u in (homepage, repo_web, repo_url) if public_url(u)]
     requires = (meta.get("prereqs") or {}).get("runtime", {}).get("requires", {})
     compatibility = []
     for name, rule in requires.items():
@@ -303,7 +294,7 @@ def pgxn_records(meta, spec, url):
                 ),
                 compatibility=compatibility,
                 dependencies=dependencies,
-                upstream=upstream,
+                upstream=list(dict.fromkeys(upstream)),
                 source_url=url,
                 extension_kind="pgxn",
             )
@@ -457,12 +448,96 @@ def project_record(data, spec, url):
     ]
 
 
+def pgxn_path(spec):
+    key = spec["key"]
+    if key == "pgxn-extensions":
+        return "/extension/"
+    if key == "pgxn-distributions":
+        return "/dist/"
+    if key.startswith("pgxn:") and ID.fullmatch(key[5:]) and spec["name"] == key[5:]:
+        return "/dist/" + key[5:] + ".json"
+    raise ValueError("PGXN kaynak kimliği doğrulanamadı")
+
+
+def pgxn_snapshot(spec, url):
+    body = read(url)
+    digest = hashlib.sha256(body)
+    data = body
+    if spec["key"].startswith("pgxn:"):
+        meta = json.loads(body)
+        if not meta.get("version"):
+            # The master and its static mirrors put release metadata in a second file.
+            releases = meta.get("releases", {})
+            versions = (
+                releases.get("stable")
+                or releases.get("testing")
+                or releases.get("unstable")
+                or []
+            )
+            if (
+                meta.get("name", "").casefold() != spec["name"].casefold()
+                or not versions
+            ):
+                raise ValueError("PGXN dağıtımı veya sürümü uyuşmuyor")
+            version = versions[0]["version"]
+            if not ID.fullmatch(version):
+                raise ValueError("PGXN sürümü geçersiz")
+            url = url[:-5] + "/" + version + "/META.json"
+            body = read(url)
+            digest = hashlib.sha256(digest.digest() + hashlib.sha256(body).digest())
+            meta = json.loads(body)
+            if meta.get("version") != version:
+                raise ValueError("PGXN sürüm kaydı dağıtım diziniyle uyuşmuyor")
+        data = meta
+    return digest.hexdigest(), url, data
+
+
+def pgxn_rows(spec, url, data):
+    if spec["key"].startswith("pgxn:"):
+        return pgxn_records(data, spec, url)
+    return [
+        {"name": n, "source_url": url, "extension_kind": "index"}
+        for n in parse_directory(data)
+    ]
+
+
+def collect_verified_mirror(spec, url, previous=None, trusted_token=None):
+    digest, source, data = pgxn_snapshot(spec, url)
+    token = "pgxn-sha256:" + digest
+    if token != trusted_token:
+        path = pgxn_path(spec)
+        compared = False
+        for root in (MASTER, API):
+            origin = root + path
+            if origin == url:
+                continue
+            try:
+                expected, _, _ = pgxn_snapshot(spec, origin)
+            except (OSError, ValueError):
+                continue
+            compared = True
+            if digest == expected:
+                break
+        else:
+            if not compared:
+                raise OSError("PGXN yayıncı kopyasına şu anda erişilemiyor")
+            raise ValueError("PGXN aynasındaki kayıt yayıncı kopyasıyla doğrulanamadı")
+    return token, None if token == previous else pgxn_rows(spec, source, data)
+
+
 def collect(spec, url, previous=None):
+    key = spec["key"]
+    if key.startswith("pgxn"):
+        path = pgxn_path(spec)
+        digest, source, data = pgxn_snapshot(spec, url)
+        token = (
+            "pgxn-sha256:" + digest if url in (MASTER + path, API + path) else digest
+        )
+        return token, None if token == previous else pgxn_rows(spec, source, data)
     body = read(url)
     token = hashlib.sha256(body).hexdigest()
     if token == previous:
         return token, None
-    key = spec["key"]
     if key == "roadmap":
         rows = roadmap(body)
     elif key == "series":
@@ -486,11 +561,6 @@ def collect(spec, url, previous=None):
                 )
         if not rows:
             raise ValueError("PostgreSQL ana sürüm bilgileri eksik")
-    elif key in ("pgxn-extensions", "pgxn-distributions"):
-        rows = [
-            {"name": n, "source_url": url, "extension_kind": "index"}
-            for n in parse_directory(body)
-        ]
     elif key == "postgis":
         rows = postgis(body, url)
     elif key.startswith("project:"):
@@ -525,22 +595,163 @@ def collect(spec, url, previous=None):
     elif key.startswith("contrib:"):
         rows = bundled(body, spec, url)
     else:
-        rows = pgxn_records(json.loads(body), spec, url)
+        raise ValueError("Katalog kaynağı tanınmadı")
     return token, rows
 
 
-def discover(spec):
+def discover(spec, cache=None):
     if not spec["key"].startswith("pgxn"):
         return []
-    directory = MASTER + "/meta/mirrors.json"
-    try:
-        mirrors = json.loads(read(directory))
-    except (ValueError, OSError):
-        directory = API + "/meta/mirrors.json"
-        mirrors = json.loads(read(directory))
-    relative = urlsplit(spec["url"]).path.lstrip("/")
-    return [
-        (urljoin(entry["uri"].rstrip("/") + "/", relative), directory)
-        for entry in mirrors
-        if public_url(entry.get("uri"))
-    ]
+    if cache is None:
+        cache = {}
+    if "pgxn-directory" not in cache:
+        for root in (MASTER, API):
+            directory = root + "/meta/mirrors.json"
+            try:
+                mirrors = json.loads(read(directory))
+                if not isinstance(mirrors, list):
+                    continue
+                roots = [
+                    m["uri"].rstrip("/") + "/"
+                    for m in mirrors
+                    if isinstance(m, dict) and public_url(m.get("uri"))
+                ]
+            except (ValueError, OSError):
+                continue
+            cache["pgxn-directory"] = directory, roots
+            break
+        else:
+            cache["pgxn-directory"] = None
+    if cache["pgxn-directory"] is None:
+        raise OSError("PGXN ayna dizinine şu anda erişilemiyor")
+    directory, roots = cache["pgxn-directory"]
+    relative = pgxn_path(spec).lstrip("/")
+    return [(urljoin(root, relative), directory) for root in roots]
+
+
+def github_repository(value):
+    if not isinstance(value, str):
+        return None
+    match = re.fullmatch(
+        r"(?:https|git)://github\.com/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+?)(?:\.git)?/?",
+        value,
+    )
+    if match and match[2] not in (".", ".."):
+        return f"https://github.com/{match[1]}/{match[2]}".lower()
+    return None
+
+
+def verify_core_document(spec, url, evidence):
+    primary = spec["url"]
+    if (
+        spec["key"] != "core:" + primary
+        or evidence != primary
+        or url == primary
+        or any(
+            not public_url(u) or urlsplit(u).netloc != "www.postgresql.org"
+            for u in (primary, url)
+        )
+    ):
+        raise ValueError("PostgreSQL belgesi için resmî yayıncı bağlantısı gerekiyor")
+    identity = core_document_id(primary)
+    if not identity:
+        raise ValueError(
+            "Bu PostgreSQL belgesinin yayın kimliği otomatik doğrulanamıyor"
+        )
+    source = read(primary)
+    _, links = head_info(source, primary)
+    if url not in links:
+        raise ValueError("PostgreSQL yayıncısı bu eşdeğer belgeyi bildirmedi")
+    other = read(url)
+    sections = []
+    for body in (source, other):
+        area = core_document_area(identity, body)
+        if area is None:
+            raise ValueError("PostgreSQL belgesinin sürümü veya CVE kimliği uyuşmuyor")
+        # Navigation and head metadata may differ. Keep links, instructions and verbatim SQL intact.
+        sections.append(area.encode())
+    if sections[0] != sections[1]:
+        raise ValueError("Resmî belgenin içeriği eşdeğer adreste farklı")
+    return "PostgreSQL yayıncısının bağlantısı, belge kimliği ve kaynak içeriği doğrulandı."
+
+
+def verify_candidate(spec, url, evidence, cache=None):
+    key = spec["key"]
+    if key.startswith("core:"):
+        return verify_core_document(spec, url, evidence)
+    if key.startswith("pgxn"):
+        if (url, evidence) not in discover(spec, cache):
+            raise ValueError("Ayna adresi güncel PGXN listesinde doğrulanamadı")
+        collect_verified_mirror(spec, url)
+        return "Resmî PGXN ayna listesi ve yayıncı kaydının SHA-256 özeti doğrulandı."
+    if not key.startswith("project:") or not ID.fullmatch(key[8:]):
+        raise ValueError("Bu kaynak için bağımsız doğrulama gerekiyor")
+    name = key[8:]
+    # Derive the canonical URLs independently. A link in a project homepage is not ownership evidence.
+    proof = re.fullmatch(
+        r"https://(?:api|master)\.pgxn\.org/dist/([\w+.-]+)(?:\.json|/[\w+.-]+/META\.json)",
+        evidence,
+        re.ASCII,
+    )
+    if not proof or not ID.fullmatch(proof[1]):
+        raise ValueError("PGXN dağıtım kaydı doğrulanamadı")
+    owner = json.loads(read(f"{API}/extension/{name.lower()}.json"))
+    stable = owner.get("stable") or {}
+    dist = stable.get("dist") or ""
+    if (
+        owner.get("extension", "").casefold() != name.casefold()
+        or not ID.fullmatch(dist)
+        or dist.casefold() != proof[1].casefold()
+    ):
+        raise ValueError("Eklentinin PGXN dağıtım sahipliği doğrulanamadı")
+    meta = json.loads(read(f"{API}/dist/{dist.lower()}.json"))
+    members = {k.casefold(): v for k, v in (meta.get("provides") or {}).items()}
+    if (
+        meta.get("name", "").casefold() != dist.casefold()
+        or meta.get("release_status") != "stable"
+        or not meta.get("version")
+        or not isinstance(members.get(name.casefold()), dict)
+    ):
+        raise ValueError("PGXN kararlı dağıtımı bu eklentiyi doğrulamıyor")
+    release_api = re.fullmatch(
+        r"https://api\.github\.com/repos/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)/releases/latest",
+        url,
+    )
+    if not release_api or release_api[2] in (".", ".."):
+        raise ValueError("GitHub proje sürümü adresi doğrulanamadı")
+    repository = (meta.get("resources") or {}).get("repository")
+    github = f"https://github.com/{release_api[1]}/{release_api[2]}".lower()
+    declared = {
+        github_repository(repository.get(field))
+        for field in ("web", "url")
+        if isinstance(repository, dict)
+    }
+    if github not in declared:
+        raise ValueError("GitHub deposu PGXN yayıncısının bildirdiği depoyla uyuşmuyor")
+    # Keep only small successful release identities; several SQL extensions often share a repository.
+    known = (cache or {}).get("pgxn-project-releases", {})
+    if url not in known:
+        release = json.loads(read(url))
+        project_record(release, {"name": name}, url)
+        api_prefix = url.removesuffix("latest")
+        tag_path = f"/{release_api[1]}/{release_api[2]}/releases/tag/"
+        html = urlsplit(release["html_url"])
+        actual_path = unquote(html.path)
+        if (
+            release.get("draft") is not False
+            or release.get("prerelease") is not False
+            or type(release.get("id")) is not int
+            or release.get("url", "").casefold()
+            != (api_prefix + str(release["id"])).casefold()
+            or actual_path[: len(tag_path)].casefold() != tag_path.casefold()
+            or actual_path[len(tag_path) :] != release["tag_name"]
+            or html.query
+            or html.fragment
+        ):
+            raise ValueError("GitHub kararlı sürümünün proje kimliği doğrulanamadı")
+        if cache is not None:
+            known = cache.setdefault("pgxn-project-releases", {})
+            if len(known) >= 128:
+                known.pop(next(iter(known)))
+            known[url] = True
+    return "PGXN eklenti sahipliği, yayıncının bildirdiği depo ve GitHub kararlı sürümü doğrulandı."

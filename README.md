@@ -12,11 +12,13 @@ PostgreSQL’in güvenlik duyurularını, etkilenen ve düzeltilen sürümleri, 
 
 **Duyuru değişiklikleri** daha önce okuduğun bir güvenlik kaydındaki etkilenen sürüm, düzeltme veya talimat değiştiğinde kırmızı uyarıyı yeniden açar. Kaydın eski ve yeni metnini karşılaştırabilirsin.
 
-**Yönetici ayarları** üzerinden hatalı çevirinin özgün metnini ve varsa model önerisini inceleyebilirsin. Teknik denetim uyarısı kalan bir metni onaylamak için gerekçeni gir. Onaylanan Türkçe aynı kaynak dilinde aynı metne uygulanır. Kaynak yönetiminde önceden onaylanmış eşdeğer adres kesintide devreye girer. Yeni bulunan bir adres, geldiği yayıncı bağlantısıyla birlikte onayına sunulur. Paket ve haber denetimleri arka planda çalışır. Panel yazılımının yeni sürümü için **Şimdi denetle** kullanılır.
+**Yönetici ayarları** üzerinden hatalı çevirinin özgün metnini ve varsa model önerisini inceleyebilirsin. Teknik denetim uyarısı kalan bir metni onaylamak için gerekçeni gir. Onaylanan Türkçe aynı kaynak dilinde aynı metne uygulanır. Ayarlar → Katalog kaynakları ve yedekler bölümünde otomatik onayları, yayıncı kayıtlarını ve doğrulama nedenini görebilir, gerektiğinde onayı geri alabilirsin. Reddettiğin bir adres sonraki keşifte de reddedilmiş kalır. Paket ve haber denetimleri arka planda çalışır. Panel yazılımının yeni sürümü için **Şimdi denetle** kullanılır.
+
+**Günlük kaynak keşfi** resmî ayna listelerini ve PGXN’in eklenti ve dağıtım dizinlerini her 24 saatte bir kontrol eder. Güncellemeden önce birikmiş adaylar da sırayla işlenir. APT aynalarında yayıncı imzası, dağıtım kanalı ve mimari denetlenir. RPM aynalarında resmî metalink özeti veya imzalı depo kaydı ile yayıncının aynı depoya ait özeti doğrulanır. PGXN proje haberleri için eklentinin kayıtlı dağıtımı, bildirdiği GitHub deposu ve yayımlanmış kararlı sürüm eşleştirilir. Birincil kaynağa erişilemediğinde doğrulanmış yedek kullanılır. Yeterli kanıt toplanamayan aday bekler. Kanıt geçici bir ağ hatası yüzünden yenilenemezse bir saat sonra yeniden denenir. Otomatik onay yalnız son başarılı kanıtın üzerinden yedi gün geçene kadar korunur. İmza veya kaynak kimliği uyuşmazsa onay geri çekilir. Keşif için ek model indirilmez.
 
 **Bakım sürümü arşivi** PostgreSQL 15 ve sonraki ana sürümlerin yayımlanmış bakım notlarını ilk kurulumda ve eski panelden geçişte toplar. **Sürüm sürüm bakım notlarını oku** bağlantısında ana sürümü ve bakım sürümünü seçin. Her sürüm sayfasında geçiş talimatları, düzeltilen sorunlar ve resmî belge bağlantısı bulunur. Yerel çeviriler hazır oldukça özgün paragrafların yanında saklanır. Panel eksik sayfaları sonraki taramalarda tamamlar. Arşivdeki sürüm belgelerini de haftalık olarak sırayla yeniden okur ve değişen metinleri kaydeder.
 
-**Dış basın** sekmesi yayıncı, özgün dil ve tarihle birlikte topluluk haberlerini gösterir. İlk açılışta ve ardından yedi günde bir doğrudan yayın akışları, PostgreSQL topluluğunun iki kaynak dizini, Planet ve 18 bölgesel Google Haberler araması taranır. İlk tarama son 365 günü aylık aralıklara böler. Açık ay haftalık denetlenir ve ay kapandığında son günleri de taranır. Arama kapsamı yayıncıların ve haber dizininin sunduğu sonuçlara bağlıdır. Her görevin zamanı SQLite’a kaydedilir. Başarısız olan görev bir saat sonra yeniden denenir. Arama sonuçlarındaki yeni yayıncılar aday listesine girer. Haber yayımlamak için yayıncının bilinen kaynaklar veya topluluk dizinleriyle eşleşmesi gerekir. Dizinlerden çıkan yayıncılar için üç haftalık doğrulama süresi vardır. [Planet kaynak dizini](https://planet.postgresql.org/feeds.html) · [Uluslararası topluluklar](https://www.postgresql.org/community/international/)
+**Dış basın** sekmesi yayıncı, özgün dil ve tarihle birlikte topluluk haberlerini gösterir. PostgreSQL topluluğunun iki yayıncı dizini her gün taranır. Doğrudan yayın akışları, Planet ve 18 bölgesel Google Haberler araması ilk açılışta ve ardından yedi günde bir taranır. İlk tarama son 365 günü aylık aralıklara böler. Açık ay haftalık denetlenir ve ay kapandığında son günleri de taranır. Arama kapsamı yayıncıların ve haber dizininin sunduğu sonuçlara bağlıdır. Her görevin zamanı SQLite’a kaydedilir. Başarısız olan görev bir saat sonra yeniden denenir. Arama sonuçlarındaki yeni yayıncılar aday listesine girer. Haber yayımlamak için yayıncının bilinen kaynaklar veya topluluk dizinleriyle eşleşmesi gerekir. Dizinlerden çıkan yayıncılar için üç haftalık doğrulama süresi vardır. [Planet kaynak dizini](https://planet.postgresql.org/feeds.html) · [Uluslararası topluluklar](https://www.postgresql.org/community/international/)
 
 **Geliştirme günlüğü → Dış kaynaklardan eklenti ve teknoloji haberleri** bölümünde PostGIS, Citus ve CloudNativePG yayınları yer alır. Panel bu projelerin site haritalarından makale adreslerini bulur, makaleyi yayıncının kendi alanında açar ve yayın tarihini kontrol eder. Bir yıllık izleme aralığındaki makaleler haftalık olarak tekrar denetlenir. Adres açılmazsa tarama bir saat sonra yeniden denenir. Son doğrulanmış kopya arşivde okunabilir. [PostGIS](https://postgis.net/news/) · [Citus](https://www.citusdata.com/blog/) · [CloudNativePG](https://cloudnative-pg.io/blog/)
 
@@ -36,22 +38,22 @@ Varsayılan çevirmen TranslateGemma 4B Q4_K_M, 40 DBA cümlesinin 38'inde tekni
 
 Linux ARM64 veya x86-64, Docker Engine ve Compose v2 gerekir. Kurucu sunucudaki Bash, Python 3.9+, OpenSSL 3, curl ve tar araçlarını kullanır. Model sunucunun işlemcisiyle çalışır. Ağırlıkları bellek eşleme ile açar ve bir seferde bir metin çevirir. Model ve SQLite yeni sürümlerde de aynı sunucu klasörlerinde kalır.
 
-**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.3.2 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
+**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.4.0 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.2/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.0/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
 ```
 
 Kurucu aynı Docker sunucusunda çalışan tek bir `cloudflare/cloudflared` bağlayıcısını otomatik seçer ve tünelin ağından paneli sınar. Birden fazla bağlayıcınız veya özel imajınız varsa `CLOUDFLARED_CONTAINER=konteyner-adı bash /root/postgres-gundem-kur.sh` kullanın. Mevcut Cloudflare rotasında **Type** değerini `HTTP`, **URL** değerini `postgres-gundem:8080` yapın. Bağlayıcı Compose ile yeniden oluşturuluyorsa aşağıdaki [Cloudflare Tunnel](#cloudflare-tunnel) ağ ayarını da uygulayın.
 
-Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.3.2 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.3.2)
+Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.4.0 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.4.0)
 
 ```bash
 set -e
 cd /root
 mkdir -p postgres-gundem-kurulum
 cd postgres-gundem-kurulum
-url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.2
+url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.0
 curl -fLO "$url/kurulum.tar.gz"
 curl -fLO "$url/kurulum.tar.gz.sha256"
 sha256sum -c kurulum.tar.gz.sha256
@@ -66,7 +68,7 @@ Modeli başka makinede indirdiyseniz `bash get-model.sh /root/model.gguf` kullan
 Eski Docker kurulumunda saatlik yazılım denetimini kaldırmak için root oturumunda aşağıdaki komutu bir kez çalıştırın. Betik yalnızca güncelleyici konteynerini yeniden başlatır.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.2/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.0/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
 ```
 
 ### Çalışan Hetzner panelinden geçiş
@@ -124,7 +126,7 @@ du -sh /srv/postgres-gundem/{data,arsiv,models,manager}
 
 Yerel model 2,32 GiB tutar. Konteyner motoru açılmış imaj katmanlarını ayrıca saklar. SQLite veritabanı yeni haberler, çeviriler ve paket kataloğunun geçmişiyle büyür. Panel, depo dizinlerini işlerken geçici dosyaları aynı veri birimine yazar. Her aylık arşiv kopyası saklanır. Disk kullanımını yukarıdaki `du` komutuyla izleyebilir ve eski kopyaları ikinci diske taşıyabilirsiniz. Modeli içeren çevrimdışı kurulum dosyalarını sunucuda tutmak ayrıca 2,32 GiB yer gerektirir.
 
-1 Aralık 2026 tarihli WSL kabul testinde yalnız katalog için boş bir veritabanıyla başlandı. 717 kaynaklık ilk geçiş 38 dakika 52 saniye sürdü. Geçici dosyalar dahil veri biriminin bu geçişte ölçülen en yüksek kullanımı 522,5 MiB oldu. Yeni sürümde Ubuntu aynalarını test yöneticisi olarak onaylayıp 18 kaydı tekrar denediğimizde 717 kaynağın tamamı doğrulandı. Yeniden deneme 7 dakika 47 saniye sürdü. Son durumda katalog 777 eklenti adı ve 159.540 güncel kayıt içeriyordu. SQLite 121,3 MiB, bu veritabanının gzip ile sıkıştırılmış örneği 21,6 MiB tuttu. Haber geçmişi, aylık arşivler, eski sürüme dönüş kopyası ve konteyner imajları ayrıca yer tutar. Ubuntu 22.04 ARM64 güvenlik deposunun 7,09 GiB içerik diziniyle yapılan ek testte panel imzalı veriyi akış halinde okurken yaklaşık 390 MiB geçici disk kullandı.
+1 Aralık 2026 tarihli WSL kabul testinde yalnız katalog için boş bir veritabanıyla başlandı. 717 kaynaklık ilk geçiş 38 dakika 52 saniye sürdü. Geçici dosyalar dahil veri biriminin bu geçişte ölçülen en yüksek kullanımı 522,5 MiB oldu. v1.3.2’de Ubuntu aynalarını test yöneticisi olarak onaylayıp 18 kaydı tekrar denediğimizde 717 kaynağın tamamı doğrulandı. Yeniden deneme 7 dakika 47 saniye sürdü. Son durumda katalog 777 eklenti adı ve 159.540 güncel kayıt içeriyordu. SQLite 121,3 MiB, bu veritabanının gzip ile sıkıştırılmış örneği 21,6 MiB tuttu. Haber geçmişi, aylık arşivler, eski sürüme dönüş kopyası ve konteyner imajları ayrıca yer tutar. Ubuntu 22.04 ARM64 güvenlik deposunun 7,09 GiB içerik diziniyle yapılan ek testte panel imzalı veriyi akış halinde okurken yaklaşık 390 MiB geçici disk kullandı.
 
 Güncellemede önce imaj ve model doğrulanır. Panel kısa süre durdurulur, SQLite’ın tutarlı kopyası alınır ve yeni sürüm başlatılır. Sağlık kontrolü başarısızsa önceki imajla ilişkili veritabanı geri yüklenir. Başarılı bir geçişi daha sonra elle geri aldığınızda veriler önceki geçiş anına döner.
 

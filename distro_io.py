@@ -4,16 +4,79 @@ import bz2
 import gzip
 import hashlib
 import io
+import ipaddress
 import lzma
 import os
 import re
+import socket
 import subprocess
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from contextlib import contextmanager
+from http.client import HTTPSConnection
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
-from urllib.request import HTTPRedirectHandler, Request, build_opener
+from urllib.request import (
+    HTTPRedirectHandler,
+    HTTPSHandler,
+    ProxyHandler,
+    Request,
+    build_opener,
+)
+
+
+def public_socket(address, timeout, source_address=None):
+    # Connect to the vetted sockaddr itself. Resolving the hostname again in
+    # HTTPSConnection.connect would let DNS change between check and dial.
+    addresses = socket.getaddrinfo(*address, type=socket.SOCK_STREAM)
+    for _, _, _, _, sockaddr in addresses:
+        ip = ipaddress.ip_address(sockaddr[0])
+        if ip.version == 6:
+            if (
+                ip.teredo
+                or ip.sixtofour
+                or ip in ipaddress.ip_network("64:ff9b:1::/48")
+            ):
+                raise ValueError("Kaynak genel ağ adresi değil")
+            if ip in ipaddress.ip_network("64:ff9b::/96"):
+                ip = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+            elif ip.ipv4_mapped:
+                ip = ip.ipv4_mapped
+        if not ip.is_global or ip.is_multicast or ip.is_reserved:
+            raise ValueError("Kaynak genel ağ adresi değil")
+    error = OSError("Kaynağın genel ağ adresi bulunamadı")
+    deadline = time.monotonic() + timeout
+    for family, kind, protocol, _, sockaddr in addresses:
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise TimeoutError("Yayıncının bağlantı süresi doldu")
+        sock = None
+        try:
+            sock = socket.socket(family, kind, protocol)
+            sock.settimeout(remaining)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sockaddr)
+            sock.settimeout(timeout)
+            return sock
+        except OSError as exc:
+            if sock is not None:
+                sock.close()
+            error = exc
+    raise error
+
+
+class PublicHTTPSConnection(HTTPSConnection):
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        # TLS certificate verification and SNI still use the original hostname.
+        self._create_connection = public_socket
+
+
+class PublicHTTPS(HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(PublicHTTPSConnection, req, context=self._context)
 
 
 class SameOrigin(HTTPRedirectHandler):
@@ -26,17 +89,17 @@ class SameOrigin(HTTPRedirectHandler):
         return super().redirect_request(req, fp, code, msg, headers, newurl)
 
 
-def request(url, headers=None):
+def request(url, headers=None, timeout=25):
     p = urlsplit(url)
     if (
         p.scheme != "https"
         or not p.hostname
-        or p.username
-        or p.password
+        or p.username is not None
+        or p.password is not None
         or p.port not in (None, 443)
     ):
         raise ValueError("HTTPS yayıncı adresi gerekiyor")
-    return build_opener(SameOrigin()).open(
+    return build_opener(ProxyHandler({}), PublicHTTPS(), SameOrigin()).open(
         Request(
             url,
             headers={
@@ -44,7 +107,7 @@ def request(url, headers=None):
                 **(headers or {}),
             },
         ),
-        timeout=25,
+        timeout=timeout,
     )
 
 

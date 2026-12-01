@@ -202,6 +202,7 @@ byId("review-next").onclick = () => {
 
 const sources = byId("source-panel"),
   sourceState = byId("source-state");
+let sourceGeneration = 0;
 function pagination(label, current, pages, choose) {
   const nav = node("div", undefined, "tool-pagination");
   nav.append(node("span", label + " " + current + " / " + pages));
@@ -217,62 +218,164 @@ function pagination(label, current, pages, choose) {
   }
   return nav;
 }
-async function loadSources(note = "", page = 1, candidatePage = 1) {
+async function loadSources(
+  note = "",
+  page = 1,
+  candidatePage = 1,
+  automaticPage = 1,
+) {
+  const id = ++sourceGeneration;
   sourceState.textContent = "Kaynaklar okunuyor…";
   try {
     const data = await api(
-        "catalog/sources?page=" + page + "&candidate_page=" + candidatePage,
+        "catalog/sources?" +
+          new URLSearchParams({
+            page,
+            candidate_page: candidatePage,
+            automatic_page: automaticPage,
+          }),
       ),
       box = byId("source-work");
+    if (id !== sourceGeneration) return;
     if (candidatePage > data.candidate_pages && candidatePage > 1)
-      return loadSources(note, page, Math.max(1, data.candidate_pages));
+      return loadSources(
+        note,
+        page,
+        Math.max(1, data.candidate_pages),
+        automaticPage,
+      );
+    if (automaticPage > data.discovery?.pages && automaticPage > 1)
+      return loadSources(
+        note,
+        page,
+        candidatePage,
+        Math.max(1, data.discovery.pages),
+      );
+    const historyOpen = byId("source-history")?.open;
     box.replaceChildren();
     const pending = (data.candidates || []).filter(
       (c) => c.status === "pending" || c.status === "candidate",
     );
-    box.append(node("h3", "Onay bekleyen adresler"));
-    if (!pending.length) box.append(node("p", "Onay bekleyen yeni adres yok."));
-    for (const c of pending) {
-      const item = node("article");
-      item.append(
-        node("p", c.key),
-        link(c.url, c.url),
-        c.evidence
-          ? link(c.evidence, "Adayın bulunduğu resmî kayıt")
-          : node("p", "Bulunma kaynağı belirtilmedi."),
-      );
+    const timestamp = (value) =>
+      date(typeof value === "number" ? value * 1000 : value);
+    function sourceCard(c, automatic) {
+      const item = node("article", undefined, "source-candidate");
+      item.append(node("h4", c.key), link(c.url, c.url));
+      if (c.evidence) item.append(link(c.evidence, "Yayıncı kaydını aç"));
+      const reason =
+        c.reason ||
+        (automatic
+          ? "Doğrulama ayrıntısı kaydedilmemiş."
+          : c.checked
+            ? "Otomatik doğrulama tamamlanamadı."
+            : "Otomatik doğrulama bekleniyor.");
+      item.append(node("p", reason));
+      if (automatic && c.issue) {
+        item.append(
+          node("p", "Doğrulama ertelendi · " + c.issue, "tool-note warn"),
+        );
+        if (c.verified)
+          item.append(
+            node(
+              "p",
+              "Son başarılı doğrulama · " + timestamp(c.verified),
+              "tool-status",
+            ),
+          );
+      }
+      if (c.checked)
+        item.append(
+          node("p", "Son denetim · " + timestamp(c.checked), "tool-status"),
+        );
       const actions = node("div", undefined, "tool-actions");
-      for (const [decision, label] of [
-        ["approve", "Kaynağı onayla"],
-        ["reject", "Reddet"],
-      ]) {
+      const choices = automatic
+        ? [
+            [
+              "reject",
+              "Otomatik onayı geri al",
+              "Kaynağın otomatik onayı geri alındı.",
+            ],
+          ]
+        : [
+            ["approve", "Kaynağı onayla", "Kaynak onaylandı."],
+            ["reject", "Reddet", "Aday reddedildi."],
+          ];
+      for (const [decision, label, result] of choices) {
         const b = node("button", label, "tool-secondary");
         b.type = "button";
         b.onclick = async () => {
-          b.disabled = true;
+          for (const button of actions.children) button.disabled = true;
           try {
             await api("catalog/sources/" + encodeURIComponent(c.id), {
               decision,
             });
-            await loadSources(
-              decision === "approve" ? "Kaynak onaylandı." : "Aday reddedildi.",
-              page,
-              candidatePage,
-            );
+            await loadSources(result, page, candidatePage, automaticPage);
           } catch (err) {
+            if (err.status === 409) {
+              await loadSources(
+                "Kaynağın durumu değişti.",
+                page,
+                candidatePage,
+                automaticPage,
+              );
+              return;
+            }
             sourceState.textContent = friendlyError(err);
-            b.disabled = false;
+            for (const button of actions.children) button.disabled = false;
           }
         };
         actions.append(b);
       }
       item.append(actions);
-      box.append(item);
+      return item;
     }
+    if (data.discovery) {
+      const scan = data.discovery,
+        times = node("dl");
+      box.append(node("h3", "Günlük kaynak keşfi"));
+      if (scan.running) box.append(node("p", "Keşif sürüyor.", "tool-note"));
+      for (const [label, value] of [
+        [
+          "Son tamamlanan keşif",
+          timestamp(scan.last) || "İlk keşif bekleniyor",
+        ],
+        ["Sonraki keşif", timestamp(scan.next) || "Planlanıyor"],
+        ["Otomatik onaylı adres", String(scan.automatic ?? 0)],
+      ])
+        times.append(node("dt", label), node("dd", value));
+      box.append(times);
+      if (scan.errors > 0)
+        box.append(
+          node(
+            "p",
+            "Son keşifte " +
+              scan.errors +
+              " kaynak için ayna listesi alınamadı.",
+            "tool-note warn",
+          ),
+        );
+      if (scan.recent?.length) {
+        const recent = node("details");
+        recent.id = "source-history";
+        recent.open = Boolean(historyOpen || automaticPage > 1);
+        recent.append(node("summary", "Otomatik onaylanan adresler"));
+        for (const c of scan.recent) recent.append(sourceCard(c, true));
+        if (scan.pages > 1)
+          recent.append(
+            pagination("Onay sayfası", scan.page, scan.pages, (n) =>
+              loadSources("", page, candidatePage, n),
+            ),
+          );
+        box.append(recent);
+      }
+    }
+    box.append(node("h3", "İnceleme bekleyen adresler"));
+    if (!pending.length) box.append(node("p", "İnceleme bekleyen adres yok."));
+    for (const c of pending) box.append(sourceCard(c, false));
     if (data.candidate_pages > 1)
       box.append(
         pagination("Aday sayfası", candidatePage, data.candidate_pages, (n) =>
-          loadSources("", page, n),
+          loadSources("", page, n, automaticPage),
         ),
       );
     const list = node("details"),
@@ -316,7 +419,7 @@ async function loadSources(note = "", page = 1, candidatePage = 1) {
     if (data.pages > 1) {
       box.append(
         pagination("Kaynak sayfası", page, data.pages, (n) =>
-          loadSources("", n, candidatePage),
+          loadSources("", n, candidatePage, automaticPage),
         ),
       );
       if (page > 1) list.open = true;
@@ -331,9 +434,10 @@ async function loadSources(note = "", page = 1, candidatePage = 1) {
       .filter(Boolean)
       .join(" ");
   } catch (err) {
-    sourceState.textContent = friendlyError(err);
+    if (id === sourceGeneration) sourceState.textContent = friendlyError(err);
   }
 }
+byId("source-reload").onclick = () => loadSources();
 sources.ontoggle = () => {
   if (sources.open) loadSources();
 };

@@ -132,6 +132,20 @@ class PressTests(unittest.TestCase):
                 c.execute("select count(*) from item_history").fetchone()[0], 2
             )
 
+    def test_publisher_discovery_daily_while_articles_remain_weekly(self):
+        calls = []
+        jobs = [
+            (key, key, lambda c, b, t: None)
+            for key in (press.DIRECTORY, press.INTL, press.PLANET)
+        ]
+        with patch.object(press, "jobs", return_value=jobs):
+            for ts in (5, 65, 86406):
+                press.scan(app.db, lambda url: calls.append(url) or b"", lambda: ts)
+        self.assertEqual(
+            calls,
+            [press.DIRECTORY, press.INTL, press.PLANET, press.DIRECTORY, press.INTL],
+        )
+
     def test_multilingual_version_check(self):
         with patch.object(
             app, "model_text", return_value="PostgreSQL 17.2 yayımlandı."

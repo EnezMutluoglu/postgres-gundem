@@ -4,11 +4,12 @@ import io
 import json
 import os
 import shutil
+import socket
 import tempfile
 import unittest
 from contextlib import contextmanager
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 import distro_advisories as advisories
 import distro_io as net
@@ -50,6 +51,136 @@ class DistributionSources(unittest.TestCase):
         for text, ring in [(raw + b"changed", "pgdg-arm64"), (raw, "pgdg-amd64")]:
             with self.assertRaises(ValueError):
                 net.verify_signature(text, ring, sig)
+
+    def test_https_connects_to_validated_address_without_resolving_again(self):
+        public = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("8.8.8.8", 443))
+        private = (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))
+        with (
+            patch.object(socket, "getaddrinfo", return_value=[public, private]),
+            patch.object(socket, "socket") as dial,
+            self.assertRaises(ValueError),
+        ):
+            net.public_socket(("mirror.example", 443), 5)
+        dial.assert_not_called()
+        sock = Mock()
+        with (
+            patch.object(socket, "getaddrinfo", return_value=[public]) as resolve,
+            patch.object(socket, "socket", return_value=sock),
+        ):
+            conn = net.PublicHTTPSConnection("mirror.example", timeout=5)
+            self.assertIs(conn._create_connection(("mirror.example", 443), 5), sock)
+        resolve.assert_called_once()
+        sock.connect.assert_called_once_with(public[4])
+        self.assertEqual(conn.host, "mirror.example")
+
+    def test_mirror_proof_checks_signed_apt_index_for_exact_arch_without_payloads(self):
+        spec = self.sources["ubuntu/22.04/arm64/jammy-security"]
+        url = "https://example.org/ubuntu-ports/dists/jammy-security/InRelease"
+        body = (
+            "Origin: Ubuntu\nSuite: jammy-security\nArchitectures: amd64 arm64\n"
+            "Date: Mon, 01 Jan 2024 00:00:00 UTC\nValid-Until: Tue, 01 Jan 2097 00:00:00 UTC\n"
+            "SHA256:\n " + "a" * 64 + " 8 main/binary-arm64/Packages.xz\n"
+        ).encode()
+        with (
+            patch.object(
+                net, "small", side_effect=lambda u: b"signed" if u == url else b"new"
+            ),
+            patch.object(net, "verify_signature", return_value=body) as signature,
+            patch.object(
+                net, "download", side_effect=AssertionError("bulk index requested")
+            ),
+        ):
+            self.assertIn("jammy-security", distro.verify_mirror(spec, url))
+            signature.assert_called_once_with(b"signed", "ubuntu")
+            for raw in (
+                body.replace(b"Packages.xz", b"Contents.gz"),
+                body.replace(b"Suite: jammy-security", b"Suite: jammy"),
+                body.replace(b"Valid-Until:", b"Removed:"),
+            ):
+                signature.return_value = raw
+                with self.assertRaises(ValueError):
+                    distro.verify_mirror(spec, url)
+
+    def test_signed_rpm_scope_requires_independent_publisher_copy_even_after_approval(
+        self,
+    ):
+        spec = self.sources["alma/9/arm64/AppStream/packages"]
+        url = "https://example.org/repodata/repomd.xml"
+        # A signed but different repo could use exactly the same distribution key.
+        raw = (
+            Path(__file__).parent / "fixtures/distro/pgdg-16-el9-arm64.xml"
+        ).read_bytes()
+        bodies = {
+            spec["url"]: raw,
+            url: raw,
+            url + ".asc": b"sig",
+            spec["url"] + ".asc": b"sig",
+        }
+
+        def read(addr, *args):
+            if addr not in bodies:
+                raise OSError("offline")
+            return bodies[addr]
+
+        with (
+            tempfile.TemporaryDirectory() as td,
+            patch.dict(os.environ, GUNDEM_DATA=td),
+            patch.object(net, "verify_signature"),
+            patch.object(net, "small", side_effect=read),
+        ):
+            self.assertIn("imza", distro.verify_mirror(spec, url))
+            del bodies[spec["url"]]
+            # Last known canonical digest still authenticates a fallback during an outage.
+            self.assertIsNotNone(distro.collect(spec, url)[0])
+            bodies[url] = raw + b"\n"
+            with self.assertRaises(OSError):
+                distro.collect(spec, url)
+            bodies[spec["url"]] = raw
+            with self.assertRaises(ValueError):
+                distro.verify_mirror(spec, url)
+
+    def test_fedora_metalink_binds_both_candidate_address_and_sha(self):
+        spec = self.sources["fedora/44/amd64/stable/packages"]
+        url = "https://example.org/repodata/repomd.xml"
+        raw = (
+            Path(__file__).parent / "fixtures/distro/pgdg-16-el9-arm64.xml"
+        ).read_bytes()
+        sha = hashlib.sha256(raw).hexdigest()
+        for listed, digest, valid in (
+            (url, sha, True),
+            (url, "0" * 64, False),
+            (url + "-old", sha, False),
+        ):
+            meta = f'<metalink><file name="repomd.xml"><verification><hash type="sha256">{digest}</hash></verification><resources><url>{listed}</url></resources></file></metalink>'.encode()
+            with patch.object(
+                net,
+                "small",
+                side_effect=lambda path, *_, proof=meta: raw if path == url else proof,
+            ):
+                if valid:
+                    self.assertIn("Fedora", distro.verify_mirror(spec, url))
+                else:
+                    with self.assertRaises(ValueError):
+                        distro.collect(spec, url)
+
+    def test_directory_cache_shared_between_channels_only_within_sweep(self):
+        spec = self.sources["rocky/9/arm64/AppStream/packages"]
+        siblingspec = self.sources["rocky/9/arm64/AppStream/advisories"]
+        data = b"https://mirror.example/pub/rocky/9/AppStream/aarch64/os/\n"
+        with patch.object(net, "small", return_value=data) as fetch:
+            cache = {}
+            self.assertEqual(
+                list(distro.discover(spec, cache)),
+                list(distro.discover(siblingspec, cache)),
+            )
+            list(distro.discover(spec, {}))
+            self.assertEqual(fetch.call_count, 2)
+        with patch.object(net, "small", side_effect=TimeoutError("offline")) as fetch:
+            cache = {}
+            for _ in range(2):
+                with self.assertRaises(OSError):
+                    list(distro.discover(spec, cache))
+            fetch.assert_called_once()
 
     def test_apt_authenticates_suite_and_expiration(self):
         s = self.sources["debian/12/amd64/bookworm"]

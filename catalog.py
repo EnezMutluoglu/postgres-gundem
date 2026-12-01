@@ -7,8 +7,10 @@ import re
 import tempfile
 import threading
 import time
+from uuid import uuid4
 from datetime import date
 from http.client import HTTPException
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 from flask import abort, jsonify, request
@@ -16,6 +18,7 @@ from flask import abort, jsonify, request
 import catalog_feeds as feeds
 import distro_sources as distro
 
+TRUSTED = "(status='approved' OR (status='auto' AND verified>?))"
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS catalog_sources(
@@ -27,6 +30,10 @@ CREATE TABLE IF NOT EXISTS catalog_package_names(name TEXT PRIMARY KEY) WITHOUT 
 CREATE TABLE IF NOT EXISTS catalog_candidates(
  id INTEGER PRIMARY KEY,key TEXT NOT NULL,url TEXT NOT NULL,evidence TEXT NOT NULL,status TEXT NOT NULL DEFAULT 'pending',
  UNIQUE(key,url));
+CREATE TABLE IF NOT EXISTS catalog_discovery(
+ id INTEGER PRIMARY KEY CHECK(id=1),last INTEGER,next INTEGER NOT NULL DEFAULT 0,
+ owner TEXT,lease INTEGER NOT NULL DEFAULT 0,errors INTEGER NOT NULL DEFAULT 0,project_due INTEGER NOT NULL DEFAULT 0);
+INSERT OR IGNORE INTO catalog_discovery(id) VALUES(1);
 CREATE TABLE IF NOT EXISTS catalog_facts(
  id INTEGER PRIMARY KEY,key TEXT NOT NULL,digest TEXT NOT NULL,data TEXT NOT NULL,UNIQUE(key,digest));
 CREATE TABLE IF NOT EXISTS catalog_scope(
@@ -62,6 +69,24 @@ def setup(con):
         con.execute("ALTER TABLE catalog_sources ADD COLUMN primary_error TEXT")
     for spec in (*feeds.seeds(), *distro.sources()):
         add_source(con, spec)
+    columns = {r[1] for r in con.execute("PRAGMA table_info(catalog_candidates)")}
+    for name, definition in (
+        ("due", "INTEGER NOT NULL DEFAULT 0"),
+        ("checked", "INTEGER"),
+        ("reason", "TEXT"),
+        ("verified", "INTEGER"),
+        ("issue", "TEXT"),
+    ):
+        if name not in columns:
+            con.execute(
+                f"ALTER TABLE catalog_candidates ADD COLUMN {name} {definition}"
+            )
+    con.execute(
+        "CREATE INDEX IF NOT EXISTS catalog_verify_due ON catalog_candidates(status,due,id)"
+    )
+    con.execute("CREATE INDEX IF NOT EXISTS catalog_candidate_scope ON catalog_candidates(key,status)")
+    con.execute("""UPDATE catalog_sources SET next_check=min(next_check,retrieved+86400)
+                   WHERE key IN ('pgxn-extensions','pgxn-distributions') AND retrieved IS NOT NULL""")
 
 
 def catalog_security_jobs(db):
@@ -122,13 +147,20 @@ def enroll(con, spec, row):
                 endpoint = f"https://api.github.com/repos/{match[1]}/{match[2]}/releases/latest"
                 # Project release news is its own source; it cannot stand in for PGXN or distro errata.
                 key = "project:" + row["name"].casefold()
-                candidate(con, key, endpoint, row["source_url"])
+                proof = (
+                    feeds.distrib(spec["name"].lower())["url"]
+                    if spec["key"].startswith("pgxn:")
+                    else row["source_url"]
+                )
+                candidate(con, key, endpoint, proof)
 
 
 def candidate(con, key, url, evidence):
     if feeds.public_url(url) and feeds.public_url(evidence):
         con.execute(
-            "INSERT OR IGNORE INTO catalog_candidates(key,url,evidence) VALUES(?,?,?)",
+            """INSERT INTO catalog_candidates(key,url,evidence) VALUES(?,?,?)
+               ON CONFLICT(key,url) DO UPDATE SET evidence=excluded.evidence
+               WHERE status='pending' AND evidence!=excluded.evidence""",
             (key, url, evidence),
         )
 
@@ -147,6 +179,15 @@ def publish(db, spec, endpoint, previous, now, token, rows, primary_error=None):
                 "SELECT token FROM catalog_sources WHERE key=?", (key,)
             ).fetchone()
             if not saved or saved[0] != previous:
+                return
+            if (
+                endpoint not in endpoints(spec, [])
+                and not con.execute(
+                    f"SELECT 1 FROM catalog_candidates WHERE key=? AND url=? AND {TRUSTED}",
+                    (key, endpoint, now - feeds.WEEK),
+                ).fetchone()
+            ):
+                # A verification or collection may finish after the admin revoked this mirror.
                 return
             if rows is not None:
                 con.execute("CREATE TEMP TABLE crawl_ids(id INTEGER PRIMARY KEY)")
@@ -220,35 +261,258 @@ def endpoints(spec, approved):
     return list(dict.fromkeys([spec["url"], *spec.get("alternates", []), *approved]))
 
 
+def remember_mirrors(con, spec, listings):
+    ignored = set(endpoints(spec, []))
+    ignored.update(
+        r[0]
+        for r in con.execute(
+            "SELECT url FROM catalog_candidates WHERE key=? AND status='rejected'",
+            (spec["key"],),
+        )
+    )
+    # A directory can contain hundreds of mirrors of the same repository.
+    # Keep three alternatives per scope, rotating past failures at the next discovery.
+    options = dict(listings)
+    failed = {
+        r[0]
+        for r in con.execute(
+            "SELECT url FROM catalog_candidates WHERE key=? AND status='pending' AND checked IS NOT NULL",
+            (spec["key"],),
+        )
+    }
+    count = 0
+    for url in sorted(options, key=lambda u: u in failed):
+        if (
+            url not in ignored
+            and feeds.public_url(url)
+            and feeds.public_url(options[url])
+        ):
+            candidate(con, spec["key"], url, options[url])
+            count += 1
+            if count == 3:
+                break
+
+
+def set_candidate(con, cid, key, url, old, status, reason, now):
+    con.execute(
+        """UPDATE catalog_candidates SET status=?,reason=?,checked=?,due=?,issue=NULL,
+                   verified=CASE WHEN ?='auto' THEN ? ELSE verified END WHERE id=?""",
+        (status, reason, now, now + feeds.DAY, status, now, cid),
+    )
+    project = key.startswith("project:")
+    if status in ("approved", "auto"):
+        if project:
+            add_source(
+                con,
+                feeds.source(
+                    key + ":" + str(cid),
+                    key[8:] + " proje yayını",
+                    url,
+                    "extension",
+                    name=key[8:],
+                    approval_id=cid,
+                ),
+            )
+        elif old != status:
+            con.execute(
+                """UPDATE catalog_sources SET next_check=0 WHERE key=?
+                           AND (?='approved' OR error IS NOT NULL OR retrieved IS NULL)""",
+                (key, status),
+            )
+    elif old == "auto":
+        if project:
+            source = key + ":" + str(cid)
+            # Preserve the facts and revision history when removing a trusted project from the live catalog.
+            rev = con.execute(
+                """INSERT INTO catalog_revisions(key,observed,endpoint,token)
+                                 VALUES(?,?,?,'withdrawn')""",
+                (source, now, url),
+            ).lastrowid
+            con.execute(
+                "INSERT INTO catalog_changes SELECT ?,id,0 FROM catalog_current WHERE key=?",
+                (rev, source),
+            )
+            con.execute("DELETE FROM catalog_current WHERE key=?", (source,))
+            con.execute("DELETE FROM catalog_sources WHERE key=?", (source,))
+        else:
+            con.execute(
+                """UPDATE catalog_sources SET active_url=NULL,error=?,next_check=0
+                           WHERE key=? AND active_url=?""",
+                (reason, key, url),
+            )
+
+
+def discover_daily(db):
+    now, owner = int(time.time()), uuid4().hex
+    with db() as con:
+        if not con.execute(
+            """UPDATE catalog_discovery SET owner=?,lease=?
+            WHERE id=1 AND next<=? AND lease<=?""",
+            (owner, now + 900, now, now),
+        ).rowcount:
+            return False
+        specs = [
+            json.loads(r[0])
+            for r in con.execute("""SELECT spec FROM catalog_sources
+            WHERE json_extract(spec,'$.driver') IN ('apt','rpm') OR key IN ('pgxn-extensions','pgxn-distributions')
+            OR (key LIKE 'pgxn:%' AND error IS NOT NULL) ORDER BY (error IS NULL),key""")
+        ]
+    cache, errors = {}, 0
+    for spec in specs:
+        try:
+            find = distro.discover if spec.get("driver") else feeds.discover
+            listings = list(find(spec, cache=cache))
+        except Exception as exc:
+            errors += 1
+            logging.info("Keşif dizini okunamadı %s: %s", spec["key"], exc)
+            listings = []
+        with db() as con:
+            if not con.execute(
+                "UPDATE catalog_discovery SET lease=? WHERE id=1 AND owner=?",
+                (int(time.time()) + 900, owner),
+            ).rowcount:
+                return False
+            if listings:
+                remember_mirrors(con, spec, listings)
+    finish = int(time.time())
+    with db() as con:
+        con.execute(
+            """UPDATE catalog_discovery SET last=?,next=?,owner=NULL,lease=0,errors=?
+                       WHERE id=1 AND owner=?""",
+            (finish, now + feeds.DAY, errors, owner),
+        )
+    return True
+
+
+def verify_one(db, cache):
+    now = int(time.time())
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        row = con.execute(
+            """SELECT c.id,c.key,c.url,c.evidence,c.status,s.spec,c.verified
+            FROM catalog_candidates c LEFT JOIN catalog_sources s ON s.key=c.key
+            WHERE c.status IN ('pending','auto') AND c.due<=?
+              AND (c.key NOT LIKE 'project:%' OR (SELECT project_due FROM catalog_discovery WHERE id=1)<=?)
+            ORDER BY (c.key LIKE 'project:%') DESC,
+              NOT EXISTS(SELECT 1 FROM catalog_candidates other WHERE other.key=c.key
+                         AND other.status IN ('approved','auto')) DESC,
+              (s.error IS NOT NULL) DESC,c.due,c.id LIMIT 1""",
+            (now, now),
+        ).fetchone()
+        if not row:
+            return False
+        cid, key, url, evidence, status, raw, verified = row
+        original_evidence = evidence
+        lease = now + 900
+        con.execute("UPDATE catalog_candidates SET due=? WHERE id=?", (lease, cid))
+        if key.startswith("project:"):
+            # Anonymous GitHub APIs have an hourly quota. Spread project checks over the day.
+            con.execute(
+                "UPDATE catalog_discovery SET project_due=? WHERE id=1", (now + 120,)
+            )
+    transient = False
+    try:
+        spec = json.loads(raw) if raw else {"key": key}
+        if not raw and not key.startswith("project:"):
+            raise ValueError("Kaynak artık kayıtlı değil")
+        if spec.get("driver") or key.startswith("pgxn"):
+            provider = distro if spec.get("driver") else feeds
+            listed = dict(provider.discover(spec, cache=cache))
+            if url not in listed:
+                raise ValueError("Adres yayıncının güncel ayna dizininde bulunamadı")
+            evidence = listed[url]
+        reason = (
+            distro.verify_mirror(spec, url)
+            if spec.get("driver")
+            else feeds.verify_candidate(spec, url, evidence, cache=cache)
+        )
+        if not reason:
+            raise ValueError("Kaynak kanıtı doğrulanamadı")
+        result = "auto"
+    except Exception as exc:
+        reason = str(exc)[:240] or "Kaynak doğrulanamadı"
+        transient = isinstance(exc, (OSError, HTTPException)) and (
+            not isinstance(exc, HTTPError)
+            or exc.code in (403, 408, 425, 429)
+            or exc.code >= 500
+        )
+        result = "pending"
+    with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        if con.execute(
+            "SELECT 1 FROM catalog_candidates WHERE id=? AND status=? AND due=? AND evidence=?",
+            (cid, status, lease, original_evidence),
+        ).fetchone():
+            con.execute(
+                "UPDATE catalog_candidates SET evidence=? WHERE id=?", (evidence, cid)
+            )
+            finish = int(time.time())
+            if (
+                transient
+                and status == "auto"
+                and verified
+                and finish - verified < feeds.WEEK
+            ):
+                con.execute(
+                    "UPDATE catalog_candidates SET checked=?,due=?,issue=? WHERE id=?",
+                    (finish, finish + 3600, reason, cid),
+                )
+            else:
+                set_candidate(con, cid, key, url, status, result, reason, finish)
+                if transient:
+                    con.execute(
+                        "UPDATE catalog_candidates SET due=? WHERE id=?",
+                        (finish + 3600, cid),
+                    )
+    return True
+
+
+def discovery_worker(db):
+    cache, expires, scan_check = {}, 0, 0
+    while True:
+        try:
+            if time.monotonic() >= expires:
+                cache.clear()
+                expires = time.monotonic() + 900
+            if time.monotonic() >= scan_check:
+                discover_daily(db)
+                scan_check = time.monotonic() + 60
+            busy = verify_one(db, cache)
+        except Exception:
+            logging.exception("Kaynak keşfi tamamlanamadı")
+            busy = False
+        time.sleep(2 if busy else 30)
+
+
 def refresh_one(db, lane="all"):
     now = int(time.time())
     with db() as con:
         selected = con.execute(
             """SELECT key,spec,active_url,token,failures FROM catalog_sources
             LEFT JOIN catalog_rotation r ON r.bucket=json_extract(spec,'$.distro')||'/'||json_extract(spec,'$.kind')
-            WHERE next_check<=? AND json_extract(spec,'$.kind')!='core' AND
+            WHERE next_check<=? AND json_extract(spec,'$.kind')!='core'
+              AND NOT EXISTS(SELECT 1 FROM catalog_candidates ca WHERE ca.id=json_extract(spec,'$.approval_id')
+                             AND ca.status='auto' AND ca.verified<=?) AND
               (?='all' OR (json_extract(spec,'$.kind') IN ('packages','advisories'))=(?='distro'))
             ORDER BY coalesce(r.served,0),next_check,
               CASE WHEN key='series' THEN 0 WHEN key='roadmap' THEN 1 WHEN key='postgis' THEN 2
                    WHEN key LIKE 'pgxn-%' OR key LIKE 'contrib:%' THEN 3
                    WHEN json_extract(spec,'$.kind')='advisories' THEN 4 ELSE 5 END,
                    CASE WHEN json_extract(spec,'$.repo')='vendor' THEN 0 ELSE 1 END,key LIMIT 1""",
-            (now, lane, lane),
+            (now, now - feeds.WEEK, lane, lane),
         ).fetchone()
         if not selected:
             return False
         key, raw, active, old_token, failures = selected
         spec = json.loads(raw)
-        options = endpoints(
-            spec,
-            (
-                r[0]
-                for r in con.execute(
-                    "SELECT url FROM catalog_candidates WHERE key=? AND status='approved' ORDER BY id",
-                    (key,),
-                )
-            ),
+        approvals = dict(
+            con.execute(
+                f"""SELECT url,status FROM catalog_candidates WHERE key=? AND {TRUSTED}
+               ORDER BY (url=?) DESC,id""",
+                (key, now - feeds.WEEK, active),
+            )
         )
+        options = endpoints(spec, approvals)
         is_distro = spec["kind"] in ("packages", "advisories")
         if is_distro:
             con.execute(
@@ -265,7 +529,16 @@ def refresh_one(db, lane="all"):
         try:
             collector = distro.collect if is_distro else feeds.collect
             previous = old_token if endpoint == active else None
-            token, rows = collector(spec, endpoint, previous)
+            if (
+                not is_distro
+                and approvals.get(endpoint) == "auto"
+                and key.startswith("pgxn")
+            ):
+                token, rows = feeds.collect_verified_mirror(
+                    spec, endpoint, previous, trusted_token=old_token
+                )
+            else:
+                token, rows = collector(spec, endpoint, previous)
             publish(
                 db,
                 spec,
@@ -288,9 +561,7 @@ def refresh_one(db, lane="all"):
     except Exception:
         mirrors = []
     with db() as con:
-        for url, proof in mirrors:
-            if url not in options:
-                candidate(con, key, url, proof)
+        remember_mirrors(con, spec, mirrors)
         delay = min(86400, 900 * 2 ** min(failures, 7))
         con.execute(
             "UPDATE catalog_sources SET error=?,primary_error=?,next_check=?,failures=failures+1 WHERE key=?",
@@ -303,6 +574,9 @@ def worker(db):
     """Resume outstanding sources after restart, spacing independent requests."""
     threading.Thread(
         target=_loop, args=(db, "distro"), daemon=True, name="paket-katalogu"
+    ).start()
+    threading.Thread(
+        target=discovery_worker, args=(db,), daemon=True, name="kaynak-kesfi"
     ).start()
     _loop(db, "catalog")
 
@@ -420,8 +694,8 @@ def fetch_core(db, url, primary):
             approved = [
                 r[0]
                 for r in con.execute(
-                    "SELECT url FROM catalog_candidates WHERE key=? AND status='approved'",
-                    (key,),
+                    f"SELECT url FROM catalog_candidates WHERE key=? AND {TRUSTED}",
+                    (key, int(time.time()) - feeds.WEEK),
                 )
             ]
         error = str(original)[:200]
@@ -431,6 +705,15 @@ def fetch_core(db, url, primary):
                 if not feeds.core_identity(url, recovered, source[0], alternative):
                     raise ValueError("Yedek belgenin sürümü veya kimliği doğrulanamadı")
                 with db() as con:
+                    con.execute("BEGIN IMMEDIATE")
+                    if (
+                        alternative not in native
+                        and not con.execute(
+                            f"SELECT 1 FROM catalog_candidates WHERE key=? AND url=? AND {TRUSTED}",
+                            (key, alternative, int(time.time()) - feeds.WEEK),
+                        ).fetchone()
+                    ):
+                        continue
                     con.execute(
                         "UPDATE catalog_sources SET active_url=?,retrieved=?,error=NULL,primary_error=? WHERE key=?",
                         (alternative, int(time.time()), error, key),
@@ -710,9 +993,13 @@ def register_admin(web, db, verify):
             candidate_page = max(
                 1, min(int(request.args.get("candidate_page", 1)), 10_000_000)
             )
+            automatic_page = max(
+                1, min(int(request.args.get("automatic_page", 1)), 10_000_000)
+            )
         except ValueError:
             abort(400)
         with db() as con:
+            con.execute("BEGIN")
             sources = [
                 source_info(r)
                 for r in con.execute(
@@ -723,7 +1010,7 @@ def register_admin(web, db, verify):
             candidates = [
                 dict(r)
                 for r in con.execute(
-                    """SELECT id,key,url,evidence,status FROM catalog_candidates WHERE status='pending'
+                    """SELECT id,key,url,evidence,status,checked,reason FROM catalog_candidates WHERE status='pending'
                        ORDER BY (key LIKE 'project:%'),id LIMIT ? OFFSET ?""",
                     (per, (candidate_page - 1) * per),
                 )
@@ -732,12 +1019,36 @@ def register_admin(web, db, verify):
                 "SELECT count(*) FROM catalog_candidates WHERE status='pending'"
             ).fetchone()[0]
             total = con.execute("SELECT count(*) FROM catalog_sources").fetchone()[0]
+            last, next_run, lease, errors = con.execute(
+                "SELECT last,next,lease,errors FROM catalog_discovery WHERE id=1"
+            ).fetchone()
+            automatic = con.execute(
+                "SELECT count(*) FROM catalog_candidates WHERE status='auto'"
+            ).fetchone()[0]
+            recent = [
+                dict(row)
+                for row in con.execute(
+                    """SELECT id,key,url,evidence,reason,checked,verified,issue FROM catalog_candidates WHERE status='auto'
+                   ORDER BY checked DESC,id DESC LIMIT 20 OFFSET ?""",
+                    ((automatic_page - 1) * 20,),
+                )
+            ]
         return jsonify(
             sources=sources,
             candidates=candidates,
             candidate_page=candidate_page,
             candidate_total=pending,
             candidate_pages=paging(pending, per, candidate_page)["pages"],
+            discovery=dict(
+                last=last,
+                next=next_run,
+                running=lease > int(time.time()),
+                errors=errors,
+                automatic=automatic,
+                recent=recent,
+                page=automatic_page,
+                pages=paging(automatic, 20, automatic_page)["pages"],
+            ),
             **paging(total, per, page),
         )
 
@@ -756,28 +1067,17 @@ def register_admin(web, db, verify):
             if not row:
                 abort(404)
             key, url, status = row
-            if status != "pending":
+            if status != "pending" and not (status == "auto" and decision == "reject"):
                 abort(409)
-            con.execute(
-                "UPDATE catalog_candidates SET status=? WHERE id=?",
-                ("approved" if decision == "approve" else "rejected", cid),
+            accepted = decision == "approve"
+            set_candidate(
+                con,
+                cid,
+                key,
+                url,
+                status,
+                "approved" if accepted else "rejected",
+                "Yönetici onayladı" if accepted else "Yönetici reddetti",
+                int(time.time()),
             )
-            if decision == "approve":
-                if key.startswith("project:"):
-                    # An extension may cite multiple release providers. Keep each approval separate.
-                    source_key = key + ":" + str(cid)
-                    add_source(
-                        con,
-                        feeds.source(
-                            source_key,
-                            key[8:] + " proje yayını",
-                            url,
-                            "extension",
-                            name=key[8:],
-                        ),
-                    )
-                else:
-                    con.execute(
-                        "UPDATE catalog_sources SET next_check=0 WHERE key=?", (key,)
-                    )
         return jsonify(ok=True)

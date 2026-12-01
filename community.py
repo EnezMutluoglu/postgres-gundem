@@ -254,6 +254,11 @@ def record_source(con, h, name, evidence, approved, ts):
 
 def setup(con):
     con.executescript(SCHEMA)
+    con.execute(
+        """UPDATE press_checks SET due=min(due,checked+86400)
+                   WHERE task IN (?,?) AND checked IS NOT NULL""",
+        (DIRECTORY, INTL),
+    )
     for _, name, url, h in FEEDS:
         if h:
             record_source(con, h, name, url, True, 0)
@@ -657,17 +662,18 @@ def scan(db, fetcher=fetch, clock=time.time):
             raw = fetcher(url)
             with db() as con:
                 parse(con, raw, ts)
+                interval = WEEK
+                if task in (DIRECTORY, INTL):
+                    interval = 86400
+                elif task.startswith("search/") and task.split("/")[
+                    1
+                ] != today.strftime("%Y-%m"):
+                    interval = 366 * 86400
                 con.execute(
                     "INSERT OR REPLACE INTO press_checks VALUES(?,?,?,NULL)",
                     (
                         task,
-                        ts
-                        + (
-                            366 * 86400
-                            if task.startswith("search/")
-                            and task.split("/")[1] != today.strftime("%Y-%m")
-                            else WEEK
-                        ),
+                        ts + interval,
                         ts,
                     ),
                 )

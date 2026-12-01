@@ -1,9 +1,3 @@
-Rocky Linux 8 ve AlmaLinux 8'de tarihsel PostgreSQL 9.6 modül akışını da barındıran AppStream depolarındaki PostgreSQL 15 ve 16 paketleri okunabiliyor. Ubuntu'nun büyük paket içerik dizinleri, açılmış boyut ve dosya özeti imzalı depo bildiriminden doğrulanarak akış halinde işleniyor.
+Her gün resmî dizinlerde yeni kaynaklar aranır. Geçerli yayıncı kanıtı bulunan paket aynaları ve PGXN eklentilerinin doğrulanmış proje sürüm adresleri otomatik onaylanır. Güncellemeden önce bekleyen adaylar da sıraya alınır.
 
-Ubuntu paket deposuna erişim kesildiğinde panel Canonical'ın resmî ayna dizininden kullandığınız mimariye uygun adresler önerir. Ayarlar bölümünde kaynağı inceleyip onaylayabilirsiniz. APT, seçtiğiniz aynadan gelen dizinin Ubuntu imzasını ve paket listesinin dosya özetini denetler.
-
-Kurulum profilleri tarayıcıda saklanır. PostgreSQL sürümünü, dağıtımı, depoyu, mimariyi ve eklentileri elle girin veya yerel paket listenizi içe aktarın. Beni etkileyenler kartından ortamınızı ilgilendiren duyuruları ve paketlerin doğrulama durumunu okuyabilirsiniz.
-
-Eklenti kataloğu proje uyumluluğunu ve dağıtıma ait paket kanıtını ayrı gösterir. Kaynaklar kesildiğinde son doğrulama zamanı görünür. Yeni yedek adresler yönetici onayına sunulur. Bakım takvimi, sürümler arası geçiş raporu ve okunan güvenlik duyurularındaki önemli değişiklikler ana sayfadan açılabilir.
-
-Ayarlar bölümünde sorunlu Türkçe çevirileri inceleyebilir, teknik farklara gerekçe yazarak bir düzeltmeyi onaylayabilirsiniz. Güncelleme mevcut yerel modeli ve haber arşivini kullanır.
+Ayarlar bölümünde son ve sonraki keşfi, her onayın gerekçesini ve yayıncı bağlantısını görebilirsiniz. Elle reddedilen veya onayı geri alınan adres yeniden eklenmez. Geçici erişim hatalarında denetim tekrarlanır. Haberleri çeviren yerel model kullanılmaya devam eder. Kaynak keşfi için ikinci model gerekmez.

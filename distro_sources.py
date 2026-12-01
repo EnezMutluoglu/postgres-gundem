@@ -354,7 +354,45 @@ def collect(spec, url, previous_token=None):
     return digest, rows()
 
 
-def ubuntu_mirrors(spec):
+def verify_mirror(spec, url):
+    """Check only authenticated repository metadata; never iterate child indexes."""
+    try:
+        if spec["driver"] == "apt":
+            collect_apt(spec, url, None)
+            return f"{spec['publisher']} arşiv imzası, {spec['suite']} ve {spec['arch']} paket dizini doğrulandı."
+        if spec["driver"] == "rpm" and (spec.get("metalink") or spec.get("mirrorlist")):
+            collect_rpm(spec, url, None)
+            if spec.get("metalink"):
+                return "Ayna adresi ve bu mimariye ait SHA-256 özeti resmî Fedora metalink kaydında doğrulandı."
+            return (
+                "Dağıtım imzası ve aynı depo ile mimarinin yayıncı dizini doğrulandı."
+            )
+    except (KeyError, AttributeError, TypeError, ET.ParseError) as exc:
+        raise ValueError("Aynanın doğrulanabilir depo üstverisi eksik") from exc
+    raise ValueError("Bu kaynak için otomatik ayna doğrulaması tanımlı değil")
+
+
+def directory_page(url, cache):
+    if cache is None:
+        return net.small(url)
+    if url not in cache:
+        try:
+            cache[url] = net.small(url)
+        except (OSError, ValueError) as exc:
+            # Do not hold traceback frames or an HTTP response across the sweep.
+            cache[url] = (
+                OSError if isinstance(exc, OSError) else ValueError,
+                str(exc)[:240],
+            )
+            raise
+    item = cache[url]
+    if isinstance(item, tuple):
+        kind, message = item
+        raise kind(message)
+    return item
+
+
+def ubuntu_mirrors(spec, cache=None):
     # Launchpad lists archive and ports mirrors together. Only propose HTTPS
     # roots explicitly identifying the appropriate archive. Fetches of any
     # proposed mirror wait for approval and use the normal signed APT path.
@@ -362,7 +400,7 @@ def ubuntu_mirrors(spec):
     count = 0
     for start in range(0, 1000, 100):
         directory = f"{UBUNTU_MIRRORS}?ws.size=100&ws.start={start}"
-        page = json.loads(net.small(directory))
+        page = json.loads(directory_page(directory, cache))
         for mirror in page["entries"]:
             if (
                 mirror.get("distribution_link")
@@ -407,18 +445,18 @@ def ubuntu_mirrors(spec):
             return
 
 
-def discover(spec):
-    """Return candidate URLs from an official directory, never approve them."""
+def discover(spec, cache=None):
+    """List scoped mirror addresses with their official directory as evidence."""
     urls = []
     if evidence := spec.get("metalink"):
-        meta = ET.fromstring(net.small(evidence))
+        meta = ET.fromstring(directory_page(evidence, cache))
         urls = [
             n.text or ""
             for f in meta.findall(".//{*}file[@name='repomd.xml']")
             for n in f.findall(".//{*}url")
         ]
     elif evidence := spec.get("mirrorlist"):
-        for line in net.small(evidence).decode().splitlines():
+        for line in directory_page(evidence, cache).decode().splitlines():
             if line.startswith(("https://", "http://")):
                 urls.append(
                     urljoin(
@@ -431,7 +469,7 @@ def discover(spec):
         and spec["distro"] == "ubuntu"
         and spec["repo"] == "vendor"
     ):
-        yield from ubuntu_mirrors(spec)
+        yield from ubuntu_mirrors(spec, cache)
         return
     elif (
         spec["driver"] == "apt"
@@ -440,7 +478,7 @@ def discover(spec):
         and "-security" not in spec["suite"]
     ):
         evidence = "https://www.debian.org/mirror/list"
-        page = BeautifulSoup(net.small(evidence), "html.parser")
+        page = BeautifulSoup(directory_page(evidence, cache), "html.parser")
         for node in page.select("a[href]"):
             p = urlsplit(node["href"])
             if (
@@ -454,12 +492,16 @@ def discover(spec):
     else:
         return
     for url in dict.fromkeys(urls):
-        parts = urlsplit(url)
-        if (
-            parts.scheme == "https"
-            and not parts.username
-            and not parts.password
-            and parts.port in (None, 443)
-            and url != spec["url"]
-        ):
+        try:
+            parts = urlsplit(url)
+            valid = (
+                parts.scheme == "https"
+                and parts.hostname
+                and parts.username is None
+                and parts.password is None
+                and parts.port in (None, 443)
+            )
+        except ValueError:
+            continue
+        if valid and url != spec["url"]:
             yield url, evidence

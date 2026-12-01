@@ -5,6 +5,7 @@ import json
 import os
 import re
 import tempfile
+import time
 import xml.etree.ElementTree as ET
 from collections import defaultdict
 from contextlib import contextmanager
@@ -79,10 +80,21 @@ def apt_release(spec, url):
     ):
         raise ValueError("Depo dağıtımı veya yayıncısı uyuşmuyor")
     now = datetime.now(timezone.utc)
-    if parsedate_to_datetime(header["Date"]) > now + timedelta(days=1):
+    issued = parsedate_to_datetime(header["Date"])
+    if issued > now + timedelta(days=1):
         raise ValueError("Gelecekte yayımlanmış depo dizini")
     if header.get("Valid-Until") and parsedate_to_datetime(header["Valid-Until"]) < now:
         raise ValueError("İmzalı depo dizininin geçerlilik süresi dolmuş")
+    if (
+        url != spec["url"]
+        and not header.get("Valid-Until")
+        and suite.endswith(("-updates", "-security"))
+        and issued < now - timedelta(days=7)
+        and root != net.small(spec["url"])
+    ):
+        raise ValueError(
+            "Aynadaki eski güncelleme dizini yayıncının güncel diziniyle uyuşmuyor"
+        )
     if spec["arch"] not in header.get("Architectures", "").split():
         raise ValueError("Bu mimari depo tarafından yayımlanmıyor")
     hashes = {}
@@ -275,6 +287,41 @@ def collect_apt(spec, url, previous):
     return new, rows()
 
 
+def rpm_scope(spec, url, root):
+    # A distributor can sign several streams with a single key. Keep a
+    # recent publisher digest so an outage does not prevent using an exact mirror.
+    digest = hashlib.sha256(root).hexdigest()
+    folder = os.environ.get("GUNDEM_DATA")
+    marker = None
+    if folder:
+        key = hashlib.sha256(spec["url"].encode()).hexdigest()
+        marker = Path(folder) / ".package-index" / ("publisher-" + key)
+        try:
+            if (
+                time.time() - marker.stat().st_mtime < 86400
+                and marker.read_text(encoding="ascii") == digest
+            ):
+                return
+        except OSError:
+            pass
+    if (
+        url != spec["url"]
+        and hashlib.sha256(net.small(spec["url"])).hexdigest() != digest
+    ):
+        raise ValueError(
+            "Ayna dizini yayıncının bu depo ve mimari için sunduğu dizinle uyuşmuyor"
+        )
+    if marker:
+        marker.parent.mkdir(exist_ok=True)
+        with tempfile.NamedTemporaryFile(dir=marker.parent, delete=False) as f:
+            tmp = Path(f.name)
+            f.write(digest.encode("ascii"))
+        try:
+            tmp.replace(marker)
+        finally:
+            tmp.unlink(missing_ok=True)
+
+
 def rpm_release(spec, url):
     root = net.small(url)
     if spec.get("metalink"):
@@ -284,12 +331,25 @@ def rpm_release(spec, url):
             for node in meta.findall(".//{*}file[@name='repomd.xml']")
             for item in node.findall("{*}verification/{*}hash[@type='sha256']")
         }
+        if url != spec["url"] and url not in {
+            (item.text or "").strip()
+            for node in meta.findall(".//{*}file[@name='repomd.xml']")
+            for item in node.findall(".//{*}url")
+        }:
+            raise ValueError(
+                "Ayna artık bu Fedora deposunun resmî listesinde bulunmuyor"
+            )
         if hashlib.sha256(root).hexdigest() not in hashes:
             raise ValueError("Fedora metalink özeti güncel depo diziniyle uyuşmuyor")
     else:
         net.verify_signature(root, spec["keyring"], net.small(url + ".asc", 65536))
+        if spec.get("mirrorlist"):
+            rpm_scope(spec, url, root)
     info = {}
-    for node in ET.fromstring(root).findall("{*}data"):
+    doc = ET.fromstring(root)
+    if doc.tag.rsplit("}", 1)[-1] != "repomd":
+        raise ValueError("RPM depo dizini doğrulanamadı")
+    for node in doc.findall("{*}data"):
         name = node.find("{*}location").get("href")
         digest = node.find("{*}checksum")
         relative = net.relative_name(name)
