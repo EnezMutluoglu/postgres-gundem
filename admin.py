@@ -125,6 +125,7 @@ def register(web, data, model, database, pending_count):
         database_ok = True
         try:
             with database() as con:
+                con.execute("BEGIN")
                 last = con.execute("SELECT MAX(success) FROM sources").fetchone()[0]
                 err = con.execute(
                     "SELECT value FROM state WHERE key='translation_error'"
@@ -133,12 +134,19 @@ def register(web, data, model, database, pending_count):
                 memory_entries = con.execute(
                     "SELECT count(*) FROM translation_memory"
                 ).fetchone()[0]
-                fallback, next_retry = con.execute(
-                    "SELECT count(*),min(due) FROM translation_tasks WHERE status='failed'"
-                ).fetchone()
+                failures = [
+                    dict(kind=kind, reason=reason, count=count, due=due)
+                    for kind, reason, count, due in con.execute(
+                        """SELECT kind,detail,count(*),min(due) FROM translation_tasks
+                                   WHERE status='failed' GROUP BY kind,detail ORDER BY count(*) DESC,kind,detail"""
+                    )
+                ]
+                fallback = sum(row["count"] for row in failures)
+                next_retry = min((row["due"] for row in failures), default=None)
         except (OSError, sqlite3.Error, ValueError):
             database_ok = False
             last = err = queue = fallback = next_retry = memory_entries = None
+            failures = []
         archives = sorted((data / "arsiv").glob("gundem-????-??.sqlite.gz"))
         return jsonify(
             version=version,
@@ -147,6 +155,7 @@ def register(web, data, model, database, pending_count):
             last_scan=last,
             pending=queue,
             original_only=fallback,
+            failures=failures,
             next_retry=next_retry,
             memory_entries=memory_entries,
             translation_error=json.loads(err[0]) if err else None,

@@ -46,6 +46,29 @@ def source_language(lang):
     return (lang or "und").lower().split("-")[0]
 
 
+def recover_v121(con, editorial):
+    # Keep retry history. A restart after this upgrade must respect the new backoff.
+    marker = "translation_recovery_v121"
+    if not con.execute(
+        "INSERT OR IGNORE INTO state VALUES(?, 'true')", (marker,)
+    ).rowcount:
+        return
+    for source, translated in editorial.items():
+        con.execute(
+            """INSERT INTO translation_memory(language,original,translation) VALUES('en',?,?)
+               ON CONFLICT(language,original) DO UPDATE SET translation=excluded.translation
+               WHERE translation<>excluded.translation""",
+            (source, translated),
+        )
+        if con.execute(
+            "DELETE FROM translation_tasks WHERE kind='official' AND ref=?", (source,)
+        ).rowcount:
+            con.execute(
+                "INSERT OR REPLACE INTO texts VALUES(?,?)", (source, translated)
+            )
+    con.execute("UPDATE translation_tasks SET due=0 WHERE status='failed'")
+
+
 def import_existing(con, editorial):
     marker = "translation_memory_imported"
     if con.execute("SELECT 1 FROM state WHERE key=?", (marker,)).fetchone():

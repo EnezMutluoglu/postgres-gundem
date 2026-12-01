@@ -19,6 +19,50 @@ class TranslationQueueTests(unittest.TestCase):
         self.addCleanup(data.stop)
         app.initialize()
 
+    def test_recovery_migration_schedules_failed_once_and_keeps_verified_text(self):
+        with app.db() as con:
+            con.execute("DELETE FROM state WHERE key='translation_recovery_v121'")
+            con.execute(
+                "INSERT INTO texts VALUES('Verified text', 'Doğrulanmış metin')"
+            )
+            con.executemany(
+                "INSERT INTO translation_tasks VALUES(?,?,?,?,?,?,?,?)",
+                [
+                    ("body", "1", 0, 3, "failed", 1234, "Hata", 100),
+                    ("official", "Source", 0, 3, "failed", 1234, "Hata", 100),
+                    ("press", "2", 1, 1, "retry", 345, "Geçici", 120),
+                ],
+            )
+            tasks.recover_v121(con, {"Source": "Kaynak"})
+            self.assertEqual(
+                dict(con.execute("SELECT original,translation FROM texts")),
+                {
+                    "Source": "Kaynak",
+                    "Verified text": "Doğrulanmış metin",
+                },
+            )
+            self.assertEqual(
+                [
+                    tuple(r)
+                    for r in con.execute(
+                        "SELECT kind,attempts,status,due,detail FROM translation_tasks ORDER BY kind"
+                    )
+                ],
+                [
+                    ("body", 3, "failed", 0, "Hata"),
+                    ("press", 1, "retry", 345, "Geçici"),
+                ],
+            )
+            con.execute("UPDATE translation_tasks SET due=9999 WHERE kind='body'")
+        app.initialize()
+        with app.db() as con:
+            self.assertEqual(
+                con.execute(
+                    "SELECT due FROM translation_tasks WHERE kind='body'"
+                ).fetchone()[0],
+                9999,
+            )
+
     def test_legacy_empty_translation_bad_input_and_restart(self):
         bad, good = "First sample.", "Next sample."
         app.save("notes", [dict(id="x", kind="dev", title=bad, summary=good)])

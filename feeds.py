@@ -94,7 +94,19 @@ def compact(value):
     return " ".join(value.split())
 
 
+def source_day(value):
+    """Keep a source's calendar date; CommitFest sometimes publishes 'None'."""
+    if not isinstance(value, str) or not value:
+        return ""
+    try:
+        return date.fromisoformat(value[:10]).isoformat()
+    except ValueError:
+        return ""
+
+
 def record(kind, url, title, **kwargs):
+    if "date" in kwargs:
+        kwargs["date"] = source_day(kwargs["date"])
     return dict(kind=kind, id=kwargs.pop("id", url), url=url, title=title, **kwargs)
 
 

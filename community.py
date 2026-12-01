@@ -286,6 +286,20 @@ def directory(con, url, raw, ts):
         record_source(con, h, h, url, True, ts)
 
 
+def article_language(source, declared):
+    # Some English-language feeds carry Asian titles dominated by Latin product names.
+    if declared.split("-")[0] in ("en", "und", "tr"):
+        letters = sum(ch.isalpha() for ch in source)
+        for lang, script in (
+            ("ja", r"[\u3041-\u3096\u30a1-\u30fa]"),
+            ("ko", r"[\uac00-\ud7a3]"),
+        ):
+            count = len(re.findall(script, source))
+            if count >= 3 and 8 * count >= letters:
+                return lang
+    return declared
+
+
 def store(con, url, h, lang, title, summary, body, pub, origin, rank, ts):
     url = canonical(url)
     title = text(title)
@@ -294,6 +308,7 @@ def store(con, url, h, lang, title, summary, body, pub, origin, rank, ts):
     lang = (lang or "und").strip().lower().replace("_", "-")
     if not re.fullmatch(r"[a-z]{2,3}(?:-[a-z0-9]{2,8})*", lang):
         lang = "und"
+    lang = article_language(title, lang)
     key = " ".join(re.findall(r"\w+", title.casefold()))
     hit = con.execute("SELECT * FROM press_articles WHERE url=?", (url,)).fetchone()
     if not hit:
@@ -689,6 +704,28 @@ def weekly(db):
         time.sleep(300)
 
 
+PRESS_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])\s*")
+
+
+def body_chunks(original, limit=620):
+    pos = 0
+    while pos < len(original):
+        end = min(pos + limit, len(original))
+        if end < len(original):
+            # Prefer whole sentences; match against the source so a decimal at the
+            # end of the window cannot be mistaken for a sentence boundary.
+            cut = max(
+                (m.end() for m in PRESS_SENTENCE_END.finditer(original, pos, end)),
+                default=pos,
+            )
+            if cut == pos:
+                cut = original.rfind(" ", pos, end) + 1
+            if cut > pos:
+                end = cut
+        yield pos, end - pos
+        pos = end
+
+
 def translate_fragment(db, translate, ts, retry_translate, health):
     with db() as con:
         part = con.execute(
@@ -705,32 +742,26 @@ def translate_fragment(db, translate, ts, retry_translate, health):
                 ORDER BY id DESC LIMIT 1""").fetchone()
             if not row:
                 return False
-            pos = 0
             original = row["original"]
-            while pos < len(original):
-                chunk = original[pos : pos + 620]
-                if pos + len(chunk) < len(original):
-                    cut = list(re.finditer(r"[.!?。！？](?:\s|$)|\s", chunk))
-                    if cut:
-                        chunk = chunk[: cut[-1].end()]
+            for pos, length in body_chunks(original):
                 con.execute(
                     "INSERT OR IGNORE INTO press_parts(revision,pos,length) VALUES(?,?,?)",
-                    (row["id"], pos, len(chunk)),
+                    (row["id"], pos, length),
                 )
-                pos += len(chunk)
             con.execute("INSERT OR IGNORE INTO press_chunked VALUES(?)", (row["id"],))
             return True
     source = part["source"].strip()
+    language = article_language(source, part["lang"])
     return tasks.run(
         db,
         "body",
         part["revision"],
         part["pos"],
         source,
-        part["lang"],
+        language,
         lambda attempt: (
             (retry_translate if attempt > 1 and retry_translate else translate)(
-                source, part["lang"]
+                source, language
             )
             if source
             else ""
@@ -758,16 +789,17 @@ def translate_one(db, translate, *, retry_translate=None, health=None):
     if not row:
         return translate_fragment(db, translate, ts, retry_translate, health)
     field = "title" if row["part"] == 0 else "excerpt"
+    language = article_language(row[field], row["lang"])
     return tasks.run(
         db,
         "press",
         row["id"],
         row["part"],
         row[field],
-        row["lang"],
+        language,
         lambda attempt: (
             retry_translate if attempt > 1 and retry_translate else translate
-        )(row[field], row["lang"]),
+        )(row[field], language),
         lambda con, value: con.execute(
             f"UPDATE press_revisions SET {field}_tr=?, error=NULL WHERE id=?",
             (value, row["id"]),

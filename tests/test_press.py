@@ -143,6 +143,131 @@ class PressTests(unittest.TestCase):
             "Bakım sürümü yayımlandı.",
         )
 
+    def test_product_release_and_reordered_french_terms(self):
+        title = "PostGIS Tiger Geocoder 2025.2"
+        with patch.object(
+            app, "model_text", side_effect=AssertionError("unexpected model call")
+        ):
+            self.assertEqual(app.press_translation(title, "en"), title)
+        source = "La version 3.3 de PostgreSQL Anonymizer est disponible !"
+        with patch.object(
+            app, "model_text", return_value="PostgreSQL Anonymizer 3.3 yayımlandı!"
+        ):
+            self.assertEqual(
+                app.press_translation(source, "fr"),
+                "PostgreSQL Anonymizer 3.3 yayımlandı!",
+            )
+        with patch.object(app, "model_text", return_value="PostgreSQL 3.4 gerekiyor."):
+            with self.assertRaises(ValueError):
+                app.press_translation(source, "fr", guided=True)
+
+    def test_asian_title_from_an_english_feed(self):
+        title = "AWS Transform の SQL Server から PostgreSQL へのスキーマ検証"
+        translated = "AWS Transform ile SQL Server'dan PostgreSQL'e şema doğrulama"
+        with patch.object(app, "model_text", return_value=translated) as model:
+            self.assertEqual(app.press_translation(title, "en"), translated)
+            self.assertEqual(model.call_args.kwargs["source_lang"], "ja")
+        self.assertEqual(
+            press.article_language("AWS 및 PostgreSQL로 데이터베이스 전환", "en"), "ko"
+        )
+        self.assertEqual(
+            press.article_language(
+                "Working with a JavaScript string containing 東京.", "en"
+            ),
+            "en",
+        )
+
+    def test_topic_and_managed_service_meaning_in_live_headlines(self):
+        with patch.object(
+            app, "model_text", side_effect=AssertionError("unexpected model call")
+        ):
+            self.assertEqual(
+                app.press_translation("The numbers of Postgres 19", "en"),
+                "Sayılarla PostgreSQL 19",
+            )
+        source = "Postgres Gerenciado: O que o Lakebase realmente resolve por você"
+        with patch.object(
+            app, "model_text", return_value="Lakebase gerçekte sizin için neyi çözüyor?"
+        ) as model:
+            self.assertEqual(
+                app.press_translation(source, "pt"),
+                "Yönetilen PostgreSQL: Lakebase gerçekte sizin için neyi çözüyor?",
+            )
+            self.assertEqual(
+                model.call_args.args[0], "O que o Lakebase realmente resolve por você"
+            )
+
+    def test_turkish_prose_among_product_names(self):
+        source = "CloudNativePG 1.28 provides Quorum-Based Failover and WAL support."
+        tr = "CloudNativePG 1.28, Quorum-Based Failover ve WAL desteği sunar."
+        with patch.object(app, "translate", return_value=tr):
+            self.assertEqual(app.press_translation(source, "en"), tr)
+        with patch.object(
+            app, "translate", return_value=source.replace("provides", "includes")
+        ):
+            with self.assertRaises(ValueError):
+                app.press_translation(source, "en")
+
+    def test_mixed_plan_sql_and_prose_from_archived_chunks(self):
+        plan = (
+            "rows=405.00 loops=990) Index Cond: (customer_id = 42) Index Searches: 990 "
+            "Buffers: shared hit=3960 -> Bitmap Index Scan on orders_good_idx "
+            "(cost=0.00..26.55 rows=2525 width=0) Execution Time: 405.646 ms"
+        )
+        sql = "CREATE TABLE events ( id bigint, payload jsonb ); SELECT create_distributed_table('events','id');"
+        with patch.object(app, "translate", return_value="Planı inceleyin.") as model:
+            self.assertEqual(app.press_translation(plan, "en", guided=True), plan)
+            self.assertEqual(
+                app.press_translation(plan + " Read the plan.", "en", guided=True),
+                plan + " Planı inceleyin.",
+            )
+            self.assertEqual(
+                app.press_translation(sql + " Read the plan.", "en", guided=True),
+                sql + " Planı inceleyin.",
+            )
+            self.assertEqual(
+                [c.args[0] for c in model.call_args_list], ["Read the plan."] * 2
+            )
+        roster = (
+            "Speakers: Bruce Momjian Vicky Vergara Volunteers: José Alfredo Rodríguez"
+        )
+        self.assertEqual(
+            app.press_translation(roster, "en", guided=True),
+            "Konuşmacılar: Bruce Momjian Vicky Vergara Gönüllüler: José Alfredo Rodríguez",
+        )
+        self.assertIsNone(
+            app.translated_roster("Speakers: database engineers and their guests")
+        )
+
+    def test_body_sentence_boundaries_and_in_place_guided_retry(self):
+        for source, limit in [
+            ("First. Second sentence. Last two.", 18),
+            ("これは記事。別の記事です。", 6),
+            ("x" * 70, 12),
+        ]:
+            chunks = list(press.body_chunks(source, limit))
+            self.assertEqual("".join(source[p : p + n] for p, n in chunks), source)
+            self.assertTrue(all(0 < n <= limit for _, n in chunks))
+        self.assertEqual(next(press.body_chunks("First. Second sentence.", 17)), (0, 7))
+        sentences = {
+            "La version 3.3 est prête.": "3.3 sürümü hazır.",
+            "PostgreSQL utilise WAL.": "PostgreSQL, WAL kullanır.",
+        }
+        with patch.object(
+            app, "model_text", side_effect=lambda s, **kw: sentences[s]
+        ) as model:
+            self.assertEqual(
+                app.press_translation(" ".join(sentences), "fr", guided=True),
+                "3.3 sürümü hazır. PostgreSQL, WAL kullanır.",
+            )
+            self.assertEqual(model.call_count, 2)
+        source = "De 17.1 à 17.2."
+        with patch.object(
+            app, "model_text", return_value="17.2 sürümünden 17.1 sürümüne."
+        ):
+            with self.assertRaises(ValueError):
+                app.press_translation(source, "fr")
+
     @unittest.skipUnless(os.name == "posix", "Linux disk aracı")
     def test_archive_transfer_respects_existing_copy(self):
         self.put("Premier texte.")

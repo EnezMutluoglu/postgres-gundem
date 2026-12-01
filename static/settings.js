@@ -84,6 +84,12 @@ async function refresh() {
     ["İşlem", r.message],
   ]);
   el("retry-translations").hidden = !s.original_only;
+  const sources = { official: "Resmî bülten", press: "Başlık veya özet", body: "Makale gövdesi" };
+  const failures = s.failures || [];
+  el("failure-details").hidden = !failures.length;
+  display("failure-list", failures.map((f) => [
+    sources[f.kind] || f.kind, f.count + " bölüm · " + (f.reason || "Neden kaydedilmedi"),
+  ]));
   el("notes").textContent = r.notes || "";
   available = r.available || "";
   el("apply").hidden = !available || r.busy;

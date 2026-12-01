@@ -113,6 +113,16 @@ class AuthTests(unittest.TestCase):
                     con.execute(
                         "INSERT INTO translation_tasks VALUES('press','1',1,1,'working',9999999999,'',1)"
                     )
+                status = client.get(
+                    "/api/admin/status", base_url="https://localhost"
+                ).json
+                self.assertEqual(status["original_only"], 1)
+                self.assertEqual(
+                    status["failures"],
+                    [
+                        {"kind": "press", "reason": "", "count": 1, "due": 100},
+                    ],
+                )
                 self.assertEqual(
                     post("retry-translations", {}, token).json, {"requeued": 1}
                 )

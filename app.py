@@ -81,9 +81,12 @@ def initialize():
             for original, translation in con.execute(
                 "SELECT original, translation FROM texts WHERE translation <> ''"
             )
-            if not terms_preserved(glossary_for(original), translation)
-            or not reasons_supported(original, translation)
-            or not safe_instruction(original, translation)
+            if EDITORIAL.get(original) != translation
+            and (
+                not terms_preserved(glossary_for(original), translation)
+                or not reasons_supported(original, translation)
+                or not safe_instruction(original, translation)
+            )
         ]
         con.executemany(
             "UPDATE texts SET translation='' WHERE original=? AND translation=?", stale
@@ -95,6 +98,12 @@ def initialize():
             "DELETE FROM translation_memory WHERE language='en' AND original=? AND translation=?",
             stale,
         )
+        con.executemany(
+            """INSERT OR IGNORE INTO translation_tasks(kind,ref,part,attempts,status,due,detail)
+               VALUES('official',?,0,0,'queued',0,'')""",
+            ((source,) for source, _ in stale if source not in EDITORIAL),
+        )
+        tasks.recover_v121(con, EDITORIAL)
 
 
 def queue_official(con, item):
@@ -273,17 +282,29 @@ GLOSSARY = [
     ("release notes", "sürüm notları", r"sürüm not"),
     ("replication slot", "çoğaltma yuvası", r"(?:çoğaltma|replikasyon) (?:yuva|slot)"),
     ("transaction block", "işlem bloğu", r"işlem blo[kğ]"),
+    (
+        "self-deadlock",
+        "kendi kendini kilitleme",
+        r"kendi (?:kendini kilitle|kendine kilitlen)",
+    ),
     ("deadlock", "karşılıklı kilitlenme", r"(?:karşılıklı kilitlenme|ölü kilit)"),
     ("isolation level", "yalıtım düzeyi", r"(?:yalıtım|izolasyon) (?:düzey|seviye)"),
 ]
 
 
 def glossary_for(original):
+    # SQL syntax remains English even when the surrounding prose uses the glossary.
+    prose = original.replace("SET TRANSACTION ISOLATION LEVEL", "")
     return [
         term
         for term in GLOSSARY
         if re.search(
-            r"\b" + re.escape(term[0]) + r"(?:es|s)?\b", original, re.IGNORECASE
+            (r"(?<!self-)" if term[0] == "deadlock" else "")
+            + r"\b"
+            + re.escape(term[0])
+            + r"(?:es|s)?\b",
+            prose,
+            re.IGNORECASE,
         )
     ]
 
@@ -295,7 +316,7 @@ def terms_preserved(terms, translation):
     )
 
 
-SENTENCE_BREAK = re.compile(r"(?<=[.!?])\s+")
+SENTENCE_BREAK = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<=[.!?])\s+", re.I)
 TR_REASON = re.compile(
     r"\b(?:amaçlı|amacıyla|amaçlarıyla|gerekçesiyle|gerekçeleriyle|nedeniyle|nedenleriyle|"
     r"sebebiyle|dolayı|çünkü|böylece|bu sayede|aksi (?:halde|takdirde)|"
@@ -304,12 +325,14 @@ TR_REASON = re.compile(
     re.IGNORECASE,
 )
 EN_REASON = re.compile(
-    r"\b(?:because|due to|owing to|in order to|so (?:that|as to)|as a precaution|"
+    r"\b(?:because|due to|owing to|in order to|so (?:that|as to|the|it|they|future)|as a precaution|"
     r"thereby|therefore|otherwise|in case|as a safeguard|this (?:prevents|allows|ensures)|"
     r"as a .{0,32}?measure|for (?:[\w-]+ ){0,3}(?:reasons?|purposes?)|for \w+ing|"
     r"to (?:avoid|prevent|protect|preserve|ensure|allow|enable|keep|reduce|improve|"
-    r"mitigate|recover|fix|resolve|address|restore|reload|support|maintain)|"
-    r"since (?:the|this|it|they))\b|^(?:to \w+[^.!?]*|for [\w -]+),",
+    r"mitigate|recover|fix|resolve|address|restore|reload|support|maintain|make|detect|"
+    r"rename|mark|prove|access|free|invoke|remove|verify|store|add|persuade|compile|permit)|"
+    r"leading to|thus|since (?:the|this|it|they|we|you))\b|"
+    r"^since [\w-]+ (?:will|can|does|was|has|is)\b|^(?:to \w+[^.!?]*|for [\w -]+),",
     re.IGNORECASE,
 )
 TR_SECURITY_REASON = re.compile(
@@ -329,6 +352,7 @@ EN_SECURITY_REASON = re.compile(
     r"\bfor (?:security|safety)(?: (?:reasons?|purposes?)\b|(?=[,.!?:;]|$))|"
     r"\bfor (?:your|their|its) (?:own )?safety\b|"
     r"\bas a (?:security|safety) (?:measure|precaution)\b|"
+    r"\bon security grounds\b|\bin the interests of safety\b|"
     r"\bto (?:ensure|improve|enhance|maintain) (?:\w+ ){0,2}(?:security|safety)\b",
     re.IGNORECASE,
 )
@@ -463,6 +487,11 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
             )
         if glossary:
             instruction += "\nTerminology:\n" + glossary
+        if re.search(r"\[\[T\d+\]\]", text):
+            instruction += (
+                "\nKeep each numbered placeholder such as [[T0]] exactly once. "
+                "It stands for a literal identifier or number. Never expand or omit it."
+            )
         if explicit_terms or literal:
             instruction += (
                 "\nUse the given Turkish terms with natural inflection. "
@@ -556,8 +585,80 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
 
 
 TECHNICAL = re.compile(
-    r"\b(?:CVE-\d{4}-\d+|\d+\.\d+(?:\.\d+)?|[a-z][a-z\d]+_[a-z\d_]+|PostgreSQL|WAL|VACUUM|REINDEX|REPACK|GiST|GIN|SQL|PL/pgSQL|FDW|pgvector|libpq)\b"
+    r"(?<![a-zA-Z0-9_])(?:CVE-\d{4}-\d+|\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)+|"
+    r"[a-z][a-z\d]*_[a-z\d_]+|SET TRANSACTION ISOLATION LEVEL|PG(?=\s+\d)|(?i:PostgreSQL|Postgres|PL/pgSQL|WAL|VACUUM|REINDEX|REPACK|GiST|GIN|SQL Server|SQL|FDW|pgvector|libpq))(?![a-zA-Z0-9_])"
 )
+
+
+def comparable_texts(source, target):
+    # A localized thousands separator must not turn a source quantity into an extra version.
+    for number in set(
+        re.findall(r"(?<![\w.,])\d{1,3}(?:,\d{3})+(?![\w,]|\.\d)", source)
+    ):
+        digits = number.replace(",", "")
+        if number.replace(",", ".") in source:
+            continue  # The source also contains this literal version. Keep the distinction.
+        pattern = rf"(?<![\w.,])(?:{re.escape(number)}|{re.escape(number.replace(',', '.'))}|{digits})(?![\w,]|\.\d)"
+        # Keep a numeric token for the quantity so an omitted/altered count still fails validation.
+        source = re.sub(
+            rf"(?<![\w.,]){re.escape(number)}(?![\w,]|\.\d)",
+            number.replace(",", "."),
+            source,
+        )
+        target = re.sub(pattern, number.replace(",", "."), target)
+    return source, target
+
+
+def identifiers_preserved(source, target):
+    def identifiers(text):
+        return sorted(
+            "postgresql"
+            if word.casefold() in ("pg", "postgres", "postgresql")
+            else word.casefold()
+            for word in TECHNICAL.findall(text)
+        )
+
+    source, target = comparable_texts(source, target)
+    return identifiers(source) == identifiers(target)
+
+
+def versions_preserved(source, target):
+    major_reference = (
+        r"\b(?:PostgreSQL|Postgres|PG)\s+(?:version\s+)?(\d{1,2})(?!\w|\.\d)"
+    )
+    majors = set(re.findall(major_reference, source, re.I))
+    if majors and set(re.findall(major_reference, target, re.I)) - majors:
+        return False
+    source, target = comparable_texts(source, target)
+
+    def versions(text):
+        return [
+            n
+            for n in re.findall(r"(?<![\d.])\d+(?:\.\d+)*(?!\d)", text)
+            if "." in n or n in majors
+        ]
+
+    return versions(source) == versions(target)
+
+
+def masked_translation(original, *, source_lang="en", literal=False):
+    values = []
+    # Existing literal placeholders in a news article must never be mistaken for ours.
+    if "[[T" in original:
+        raise ValueError("Kaynak metin çeviri yer tutucusu içeriyor")
+
+    def mark(match):
+        values.append(match[0])
+        return f"[[T{len(values) - 1}]]"
+
+    masked = TECHNICAL.sub(mark, original)
+    result = model_text(
+        masked, explicit_terms=True, literal=literal, source_lang=source_lang
+    )
+    markers = re.compile(r"\[\[\s*T\s*(\d+)\s*\]\]")
+    if sorted(markers.findall(result)) != sorted(str(i) for i in range(len(values))):
+        raise ValueError("Teknik terim çeviride korunmadı")
+    return markers.sub(lambda m: values[int(m[1])], result)
 
 
 def translate(original, *, guided=False):
@@ -566,11 +667,15 @@ def translate(original, *, guided=False):
     )
     if upgrade:
         return f"{upgrade[1]} sürümünden {upgrade[2]} sürümüne yükseltin."
+    unaffected = re.fullmatch(
+        r"PostgreSQL (\d+(?:\.\d+)*) is (?:unaffected|not affected)\.", original
+    )
+    if unaffected:
+        return f"PostgreSQL {unaffected[1]} bu sorundan etkilenmez."
     if len(original) > 1000 or guided:
         pieces = SENTENCE_BREAK.split(original)
         if len(pieces) > 1:
             return " ".join(translate(p, guided=guided) for p in pieces)
-    expected = sorted(TECHNICAL.findall(original))
     terms = glossary_for(original)
     try:
         answer = (
@@ -583,31 +688,28 @@ def translate(original, *, guided=False):
         if not terms:
             raise
         result = ""
-    identifiers_ok = sorted(TECHNICAL.findall(result)) == expected
-    reasons_ok = reasons_supported(original, result)
-    if result and identifiers_ok and terms_preserved(terms, result) and reasons_ok:
-        return result
-    # Retry with placeholders when inflection or paraphrasing altered an identifier.
-    replacements = {}
-
-    def mark(match):
-        tag = f"[[T{len(replacements)}]]"
-        replacements[tag] = match[0]
-        return tag
-
-    masked = (
-        TECHNICAL.sub(mark, original) if result and not identifiers_ok else original
+    identifiers_ok = identifiers_preserved(original, result) and versions_preserved(
+        original, result
     )
-    if reasons_ok:
-        result = model_text(masked, explicit_terms=True)
+    reasons_ok = reasons_supported(original, result)
+    if (
+        result
+        and identifiers_ok
+        and terms_preserved(terms, result)
+        and reasons_ok
+        and safe_instruction(original, result)
+    ):
+        return result
+    if result and not identifiers_ok:
+        result = masked_translation(original, literal=not reasons_ok)
+    elif reasons_ok and safe_instruction(original, result):
+        result = model_text(original, explicit_terms=True)
     else:
-        result = model_text(masked, explicit_terms=True, literal=True)
-    for tag, value in replacements.items():
-        if result.count(tag) != 1:
-            raise ValueError("Teknik terim çeviride korunmadı")
-        result = result.replace(tag, value)
+        result = model_text(original, explicit_terms=True, literal=True)
     result = normalize_translation(original, result)
-    if sorted(TECHNICAL.findall(result)) != expected:
+    if not identifiers_preserved(original, result) or not versions_preserved(
+        original, result
+    ):
         raise ValueError("Çevirideki sürüm veya terim uyuşmuyor")
     if not terms_preserved(terms, result):
         raise ValueError("PostgreSQL terimi sözlükteki karşılığıyla çevrilmedi")
@@ -616,11 +718,61 @@ def translate(original, *, guided=False):
         if len(pieces) > 1:
             return " ".join(translate(p, guided=guided) for p in pieces)
         raise ValueError("Çevirideki gerekçe kaynak cümleyle uyuşmuyor")
+    if not safe_instruction(original, result):
+        raise ValueError("Sürüm sırası veya talimatın anlamı doğrulanamadı")
     return result
 
 
+PRODUCT_RELEASE = re.compile(
+    r"(?:PostgreSQL|PostGIS(?: Tiger Geocoder)?|pgvector|pgBackRest|CloudNativePG|Citus)"
+    r"\s+v?\d+(?:\.\d+)*(?:(?:rc|beta)\d+)?",
+    re.I,
+)
+
+# Old RSS bodies flattened code blocks and prose into one field. Recognize only
+# complete SQL statements with an unambiguous opener and PostgreSQL plan records.
+PRESS_LITERAL = re.compile(
+    r"""
+    (?i:\b(?:CREATE\s+TABLE\s+[\w.]+\s*\(
+        |INSERT\s+INTO\s+[\w.]+\s*(?:\(|VALUES\s*\()
+        |SELECT\s+(?:[\w.]+\s*\(|\w+(?:\s*,\s*\w+)+\s+FROM\s+\w+))
+        (?:(?![.!?]\s)[^;!?]){0,2048}\)\s*;)
+    |\((?:cost|actual\s+time)=[\d.]+(?:\s+(?:rows|width|loops)=[\d.]+)*(?:\)|(?=\s*$))
+    |\brows=[\d.]+\s+loops=\d+\)
+    |(?:Index|Recheck)\s+Cond:\s*\((?:[^()]|\([^()]*\))*\)
+    |Index\s+Searches:\s*\d+
+    |Heap\s+Blocks:\s*(?:exact|lossy)=\d+
+    |(?:Planning:\s*)?Buffers:\s+(?:shared|local|temp)(?:\s+(?:hit|read|dirtied|written)=\d+)+
+    |(?:Execution|Planning)\s+Time:\s*[\d.]+\s+ms
+    |->\s*Bitmap(?:And|Or|\s+(?:Index|Heap)\s+Scan\s+on\s+[\w.]+(?:\s+\w+(?=\s+\())?)
+    |\b(?:relid|schemaname|pg_\w+|\d{3,})\s*\|(?:\s*[\w.-]*\s*\|)+
+        (?:\s*(?:\d+|\w+_\w+)\b)?
+    |[-=]{3,}(?:\+[-=]{2,})+|\(\d+\s+rows?\)
+""",
+    re.X,
+)
+
+
+def translated_roster(original):
+    labels = {"Speakers:": "Konuşmacılar:", "Volunteers:": "Gönüllüler:"}
+    parts = re.split(r"(Speakers:|Volunteers:)", original)
+    if len(parts) == 1 or parts[0].strip():
+        return None
+    for names in parts[2::2]:
+        words = names.split()
+        if not words or not all(
+            re.fullmatch(r"[^\W\d_]+(?:[-'’][^\W\d_]+)*,?", w)
+            and (w[0].isupper() or w in ("de", "da", "van", "von"))
+            for w in words
+        ):
+            return None
+    return "".join(labels.get(p, p) for p in parts)
+
+
 def press_translation(original, language, *, guided=False):
-    language = language.split("-")[0]
+    if PRODUCT_RELEASE.fullmatch(original):
+        return original
+    language = community.article_language(original, language).split("-")[0]
     if language == "und":
         try:
             language = detect_langs(original)[0].lang
@@ -628,6 +780,46 @@ def press_translation(original, language, *, guided=False):
             raise ValueError("Kaynak dili belirlenemedi") from exc
     if language == "tr":
         return original
+    if language == "en" and original.startswith(("Speakers:", "Volunteers:")):
+        if roster := translated_roster(original):
+            return roster
+    if language == "en" and (
+        match := re.fullmatch(
+            r"The numbers of Postgres(?:QL)? (\d+(?:\.\d+)*)", original, re.I
+        )
+    ):
+        return f"Sayılarla PostgreSQL {match[1]}"
+    if language == "pt" and (
+        match := re.fullmatch(r"Postgres(?:QL)? [Gg]erenciado:\s+(.+)", original)
+    ):
+        return "Yönetilen PostgreSQL: " + press_translation(
+            match[1], language, guided=guided
+        )
+    spans = [
+        m.span()
+        for m in PRESS_LITERAL.finditer(original)
+        if not m[0].endswith(";")
+        or (m[0].count("'") % 2 == 0 and m[0].count('"') % 2 == 0)
+    ]
+    if spans:
+        result = []
+        pos = 0
+        for start, end in [*spans, (len(original), len(original))]:
+            gap = original[pos:start]
+            if any(ch.isalpha() for ch in gap):
+                translated = press_translation(gap.strip(), language, guided=guided)
+                gap = gap.replace(gap.strip(), translated, 1)
+            result.extend([gap, original[start:end]])
+            pos = end
+        return "".join(result)
+    if guided:
+        # Old body chunks still have their original SQLite offsets. Retry one
+        # sentence at a time without invalidating successful neighbours.
+        sentences = [s for s in community.PRESS_SENTENCE_END.split(original) if s]
+        if len(sentences) > 1:
+            return " ".join(
+                press_translation(s, language, guided=True) for s in sentences
+            )
     if language == "en":
         result = translate(original, guided=guided)
         if not safe_instruction(original, result):
@@ -636,15 +828,32 @@ def press_translation(original, language, *, guided=False):
         result = model_text(
             original, source_lang=language, explicit_terms=guided, literal=guided
         )
-    # Latin identifiers can directly touch Japanese or Chinese characters.
-    tokens = r"(?<![A-Za-z0-9_])(?:CVE-\d{4}-\d+|[0-9]+(?:\.[0-9]+)+|[a-z][a-z0-9]*_[a-z0-9_]+|VACUUM|REINDEX|WAL|SQL|PostgreSQL)(?![A-Za-z0-9_])"
-    if re.findall(tokens, original) != re.findall(tokens, result):
-        raise ValueError("Çevirideki sürüm veya teknik terim doğrulanamadı")
+        if guided and (
+            not identifiers_preserved(original, result)
+            or not versions_preserved(original, result)
+        ):
+            result = masked_translation(original, source_lang=language, literal=True)
+        if not identifiers_preserved(original, result) or not versions_preserved(
+            original, result
+        ):
+            raise ValueError("Çevirideki sürüm veya teknik terim doğrulanamadı")
     if len(original.split()) > 3 and original.casefold() == result.casefold():
         raise ValueError("Türkçe çeviri bekleniyor")
     if len(result) >= 50:
         try:
             guess = detect_langs(result)[0]
+            if guess.lang != "tr" and guess.prob > 0.85:
+                # Product names and inline code skew language detection in short DBA passages.
+                # Remove only names/code copied from the source; require Turkish prose to remain.
+                prose = re.sub(
+                    r"`[^`]+`|\b[A-Z][a-zA-Z0-9-]+\b",
+                    lambda m: " " if m[0] in original else m[0],
+                    TECHNICAL.sub(" ", result),
+                )
+                if len(re.findall(r"[^\W\d_]+", prose)) >= 3:
+                    residual = detect_langs(prose)[0]
+                    if residual.lang == "tr" and residual.prob >= 0.90:
+                        return result
         except LangDetectException as exc:
             raise ValueError("Çevirinin dili doğrulanamadı") from exc
         if guess.lang != "tr" and guess.prob > 0.85:
@@ -661,7 +870,7 @@ def priority(item):
         base = 5
     return (
         base,
-        -int((item.get("date") or "0").replace("-", "")),
+        -int((feeds.source_day(item.get("date")) or "0").replace("-", "")),
         -(item.get("score") or 0),
         item["id"],
     )
@@ -685,24 +894,77 @@ def pending_count(con):
     return len(originals - done - fallback - EDITORIAL.keys())
 
 
+SQL_NEGATIONS = re.compile(
+    r"\b(?:IS NOT DISTINCT FROM|WHEN NOT MATCHED(?: BY (?:SOURCE|TARGET))?|NOT IN|"
+    r"NOT(?= on nullable\b| operator\b)|NOT (?:NULL|DEFERRABLE|ENFORCED)|(?i:not-null))\b"
+)
+TR_NEGATIVE = (
+    r"m[ae](?:y[ıi]n|m[ae]l[ıi]|m[ae][ks]|d[ıi]|m[ıi]ş|y[ae]n|y[ae]c[ae][kğ]|s[ae]|d[ae]n|z)"
+    r"|m[ıiuü]yor"
+)
+
+
 def safe_instruction(source, target):
     """Protect ordered version numbers and the polarity of operational instructions."""
-    versions = r"\b\d+(?:\.\d+)+\b"
-    if re.findall(versions, source) != re.findall(versions, target):
+    if not versions_preserved(source, target):
         return False
+    sentences = SENTENCE_BREAK.split(source)
+    if len(sentences) > 1:
+        translated = SENTENCE_BREAK.split(target)
+        if len(translated) == len(sentences):
+            return all(
+                safe_instruction(en, tr) for en, tr in zip(sentences, translated)
+            )
+    # SQL tokens and quoted diagnostics carry their own negation. A matching literal
+    # in the translation does not need a second negative verb in the surrounding prose.
+    for match in SQL_NEGATIONS.finditer(source):
+        literal = match[0].upper().replace("-", " ")
+        pattern = r"\b" + re.escape(literal).replace(r"\ ", r"[ -]+") + r"\b"
+        if not re.search(pattern, target, re.I):
+            return False
+
+    prose = SQL_NEGATIONS.sub("", source)
+    for quoted in re.findall(r'["“]([^"“”]+)["”]', prose):
+        if quoted in target:
+            prose = prose.replace('"' + quoted + '"', "").replace(
+                "“" + quoted + "”", ""
+            )
+    if re.search(r"\bgereksiz", target, re.I):
+        prose = re.sub(r"\bunnecessary\b", "", prose, flags=re.I)
+    if "yerine" in target.casefold():
+        prose = re.sub(
+            r"^(Use [^.!?,]*?),?\s+(?<!do )not (?!to\b)",
+            r"\1 ",
+            prose,
+            count=1,
+            flags=re.I,
+        )
+    # An unrelated negative adjective (e.g. "çalışmayan") cannot authorize a positive command.
+    for action, stem in (
+        ("restart", "başlat"),
+        ("run", "çalıştır"),
+        ("apply", "uygula"),
+        ("upgrade", "yükselt"),
+    ):
+        if re.search(
+            rf"\b(?:do not|must not|should not|never) {action}\b", prose, re.I
+        ):
+            if not re.search(rf"{stem}(?:ıl|il|n)?(?:{TR_NEGATIVE})", target, re.I):
+                return False
     unaffected = re.search(
-        r"\betkilen(?:mez|miyor|memekte|memiş|meyecek|medi|meyen|meyebilir)",
+        r"\betkilen(?:mez|miyor|memekte|memiş|meyecek|medi|meyen)",
         target,
         re.I,
     )
     if (
-        re.search(r"\b(?:not|never|unaffected|unnecessary)\b", source, re.I)
+        re.search(r"\b(?:not|never|unaffected|unnecessary)\b", prose, re.I)
         and not unaffected
     ):
         if not re.search(
-            r"değil|gerekmez|gerekmi|[a-zçğıöşü](?:mayın|meyin|mamalı|memeli|maz|mez|miyor|mıyor|muyor|müyor|mamak|memek|mamaktadır|memektedir)",
-            target,
-            re.I,
+            rf"değil|gerekmez|gerekmi|[a-zçğıöşü](?:{TR_NEGATIVE})", target, re.I
+        ) and not (
+            re.search(r"\b(?:may|might|could|possibly)\b", prose, re.I)
+            and re.search(r"m[ae]y[ae]bil", target, re.I)
         ):
             return False
     if re.search(r"\b(?:unaffected|not affected)\b", source, re.I) and not unaffected:
@@ -712,7 +974,7 @@ def safe_instruction(source, target):
     ):
         return False
     if re.search(r"\b(?:is|are) affected\b", source, re.I) and (
-        unaffected or re.search(r"etkilenen.*değil", target, re.I)
+        unaffected or re.search(r"etkilenmeyebilir|etkilenen.*değil", target, re.I)
     ):
         return False
     if re.search(r"\bcommit(?:ted)?\b", source, re.I) and re.search(
@@ -740,11 +1002,14 @@ def translate_round():
         } | EDITORIAL.keys()
         ts = int(time.time())
         backlog = []
-        for source, due in con.execute(
-            "SELECT ref,due FROM translation_tasks WHERE kind='official' ORDER BY due"
+        retries = []
+        for source, due, status in con.execute(
+            "SELECT ref,due,status FROM translation_tasks WHERE kind='official' ORDER BY due,checked_at"
         ):
             if due > ts:
                 done.add(source)
+            elif status == "failed":
+                retries.append(source)
             else:
                 backlog.append(source)
     ordered = sorted(items, key=priority)
@@ -752,6 +1017,7 @@ def translate_round():
     for kind in ("release", "security", "dev", "extension"):
         head.extend([i for i in ordered if i["kind"] == kind][:5])
     phrases = dict.fromkeys(s for i in head for s in list(text_fields(i))[:2])
+    phrases.update(dict.fromkeys(retries))
     phrases.update(dict.fromkeys(s for i in ordered for s in text_fields(i)))
 
     phrases.update(dict.fromkeys(backlog))
@@ -804,7 +1070,8 @@ def bulletin():
         con.execute("BEGIN")
         meta = {r[0]: json.loads(r[1]) for r in con.execute("SELECT * FROM state")}
         project_news = [
-            dict(row) for row in con.execute("""
+            dict(row)
+            for row in con.execute("""
                 SELECT r.id AS revision, coalesce(nullif(r.title_tr,''),r.title) AS title,
                        r.published AS date,s.name
                 FROM press_project_pages p JOIN press_articles a ON a.url=p.url
@@ -826,6 +1093,7 @@ def bulletin():
         ):
             item = json.loads(row["data"])
             item.update(seq=row["seq"], observed=row["observed"], source=row["source"])
+            item["date"] = feeds.source_day(item.get("date"))
             for s in text_fields(item):
                 if s not in tr:
                     saved = con.execute(

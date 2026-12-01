@@ -139,6 +139,132 @@ class PersistenceTests(unittest.TestCase):
 
 
 class TerminologyTests(unittest.TestCase):
+    def test_sql_negation_is_preserved_as_syntax(self):
+        samples = [
+            (
+                "BUG #17545: Incorrect selectivity for IS NOT DISTINCT FROM and NULLs",
+                "IS NOT DISTINCT FROM ve NULL değerlerinde hatalı seçicilik",
+            ),
+            (
+                "Incorrect selectivity estimates for NOT on nullable boolean columns",
+                "NULL kabul eden boolean sütunlarında NOT işleci için yanlış seçicilik tahminleri",
+            ),
+            (
+                "In pg_upgrade, check for inconsistent inherited not-null constraints",
+                "pg_upgrade ile kalıtılmış NOT NULL kısıtları arasındaki tutarsızlıkları denetleyin.",
+            ),
+            (
+                "Fix concurrent delete handling in MERGE ... WHEN NOT MATCHED BY SOURCE",
+                "MERGE ... WHEN NOT MATCHED BY SOURCE koşulunda eşzamanlı silme düzeltildi.",
+            ),
+        ]
+        for source, target in samples:
+            with self.subTest(source=source):
+                self.assertTrue(app.safe_instruction(source, target))
+                self.assertFalse(
+                    app.safe_instruction(source, target.replace("NOT ", ""))
+                )
+        self.assertFalse(
+            app.safe_instruction(
+                "Do not restart the server.", "Çalışmayan sunucuyu yeniden başlatın."
+            )
+        )
+        self.assertFalse(
+            app.safe_instruction(
+                "Do not run this NOT IN query.", "Bu NOT IN sorgusunu çalıştırın."
+            )
+        )
+
+    def test_maintenance_negatives_and_diagnostics(self):
+        for source, target in [
+            (
+                "The documented limits were not enforced.",
+                "Belgelerdeki sınırlar uygulanmadı.",
+            ),
+            ("The intended warning was not issued.", "Beklenen uyarı verilmemişti."),
+            (
+                "Report relations not in the subscription.",
+                "Abonelikte olmayan ilişkileri raporlayın.",
+            ),
+            ("Avoid unnecessary work.", "Gereksiz işi önleyin."),
+            (
+                "Use rename() not link() to rename files.",
+                "Dosyaları yeniden adlandırmak için link() yerine rename() kullanın.",
+            ),
+            (
+                "This fix avoids a “could not copy node” error.",
+                "Bu düzeltme “could not copy node” hatasını önler.",
+            ),
+            (
+                "Version 17.1 is affected. Version 18.1 is unaffected.",
+                "17.1 sürümü etkilenir. 18.1 sürümü etkilenmez.",
+            ),
+            (
+                "The reader might never resume.",
+                "Okuyucu hiçbir zaman devam etmeyebilir.",
+            ),
+            ("The key is NOT ENFORCED.", "Anahtar NOT ENFORCED durumundadır."),
+        ]:
+            with self.subTest(source=source):
+                self.assertTrue(app.safe_instruction(source, target))
+        self.assertEqual(
+            app.translate("PostgreSQL 17 is unaffected."),
+            "PostgreSQL 17 bu sorundan etkilenmez.",
+        )
+        self.assertFalse(
+            app.safe_instruction(
+                "PostgreSQL 17 is unaffected.", "PostgreSQL 17 etkilenmeyebilir."
+            )
+        )
+
+    def test_product_names_version_direction_and_localized_threshold(self):
+        cases = [
+            (
+                "Postgres 17 uses 14,653 labels.",
+                "PostgreSQL 17, 14.653 etiket kullanır.",
+                True,
+            ),
+            (
+                "Postgres 17 uses 14,653 labels.",
+                "PostgreSQL 18, 14.653 etiket kullanır.",
+                False,
+            ),
+            (
+                "Postgres 17 uses 14,653 labels.",
+                "PostgreSQL 17, 14.635 etiket kullanır.",
+                False,
+            ),
+            (
+                "Upgrade PostgreSQL from 17.1 to 17.2.",
+                "PostgreSQL 17.2 sürümünden 17.1 sürümüne yükseltin.",
+                False,
+            ),
+            ("Postgres and SQL Server", "SQL Server ve PostgreSQL", True),
+            ("Postgres and SQL Server", "SQL sunucusu ve PostgreSQL", False),
+            ("PostgreSQL 19 adds pg_trgm.", "PostgreSQL 19 yenilik sunar.", False),
+        ]
+        for original, translation, ok in cases:
+            with self.subTest(original=original, translation=translation):
+                self.assertEqual(
+                    app.identifiers_preserved(original, translation)
+                    and app.versions_preserved(original, translation),
+                    ok,
+                )
+        self.assertEqual(app.glossary_for("Run SET TRANSACTION ISOLATION LEVEL."), [])
+        self.assertTrue(app.glossary_for("Check the isolation level."))
+
+    def test_retry_must_keep_every_literal_once(self):
+        for raw in ("[[T0]] kaydı", "[[T0]] [[T0]] [[T1]]", "[[T0]] [[T1]] [[T22]]"):
+            with (
+                patch.object(app, "model_text", return_value=raw),
+                self.assertRaises(ValueError),
+            ):
+                app.masked_translation("PostgreSQL 17.1")
+        with patch.object(app, "model_text", return_value="[[ T0 ]] [[T 1]]"):
+            self.assertEqual(
+                app.masked_translation("PostgreSQL 17.1"), "PostgreSQL 17.1"
+            )
+
     def test_security_measure_prefix_follows_the_source(self):
         source = "Take a full backup before applying the maintenance update."
         action = "Bakım güncellemesini uygulama öncesinde tam bir yedek alın."

@@ -12,7 +12,7 @@ Başlangıç kaynakları arasında Crunchy Data, CYBERTEC, CloudNativePG, Dalibo
 
 SQLite her haberin özgün metnini ve doğrulanan Türkçe başlığını, özetini ve gövde bölümlerini birlikte saklar. Aynı kaynak dilindeki aynı metin başka bir haberde veya yeni revizyonda geçerse kayıtlı Türkçesi kullanılır. Bir bölüm değişirse yalnız o bölüm yeniden çevrilir. Eski kurulumun mevcut çevirileri ilk açılışta çeviri belleğine alınır.
 
-Sorunlu bölüm özgün dilinde okunabilir. SQLite bu bölüm için son hatayı, deneme sayısını, son deneme zamanını ve sonraki denemenin zamanını saklar. İlk iki hatadan sonra 2 ve 15 dakika beklenir. Üçüncü hatadan sonra bölüm sorunlu olarak işaretlenir ve yedi gün sonra yeniden denenir. Model bağlantısı kesilirse deneme hakkı korunur. **Ayarlar** bölümünde kayıtlı çeviri sayısı ve sonraki sorunlu çeviri denemesi görünür. **Çevirileri yeniden dene** düğmesi bu denemeyi öne alır.
+Sorunlu bölüm özgün dilinde okunabilir. SQLite bu bölüm için son hatayı, deneme sayısını, son deneme zamanını ve sonraki denemenin zamanını saklar. İlk iki hatadan sonra 2 ve 15 dakika beklenir. Üçüncü hatadan sonra bölüm sorunlu olarak işaretlenir ve yedi gün sonra yeniden denenir. Model bağlantısı kesilirse deneme hakkı korunur. **Ayarlar → Çeviri hatalarının dağılımı** bölümünde resmî metinler, dış basın başlık ve özetleri ile makale gövdeleri için son hata nedenleri ve sayıları görünür. v1.2.1 güncellemesi daha önce başarısız olan alanların denemesini bir kez öne alır. Denetlenmiş bakım notları doğrudan Türkçe açılır. Diğer metinleri sunucudaki model arka planda işler. Sürüm notlarının kaynak metinleri ve Türkçe uyarlamaları için [PostgreSQL belge lisansı](licenses/PostgreSQL-Documentation.txt) geçerlidir. **Çevirileri yeniden dene** düğmesi bu denemeyi öne alır.
 
 **Haber arama** kutusuna bir kelime, sürüm, CVE numarası veya SQL tanımlayıcısı yazın. Bülten ve dış basın kayıtları, eski sürümleri, özgün metinleri ve yerel Türkçe çevirileriyle aranır. Arama eşleşen bölümü gösterir ve o tarihte kaydedilen yerel makaleyi açar. Model başlık ve özetlerden sonra akışların sağladığı uzun metinleri parça parça çevirir. Yeni çeviriler hazır oldukça arama dizinine girer. Yalnız başlık sunan yayınlar için arşivde başlık ve kaynak bağlantısı bulunur.
 
@@ -24,22 +24,22 @@ Varsayılan çevirmen TranslateGemma 4B Q4_K_M, 40 DBA cümlesinin 38'inde tekni
 
 Linux ARM64 veya x86-64, Docker Engine ve Compose v2 gerekir. Kurucu sunucudaki Bash, Python 3.9+, OpenSSL 3, curl ve tar araçlarını kullanır. Model sunucunun işlemcisiyle çalışır. Ağırlıkları bellek eşleme ile açar ve bir seferde bir metin çevirir. Model ve SQLite yeni sürümlerde de aynı sunucu klasörlerinde kalır.
 
-**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.2.0 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
+**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.2.1 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.0/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
 ```
 
 Kurucu aynı Docker sunucusunda çalışan tek bir `cloudflare/cloudflared` bağlayıcısını otomatik seçer ve tünelin ağından paneli sınar. Birden fazla bağlayıcınız veya özel imajınız varsa `CLOUDFLARED_CONTAINER=konteyner-adı bash /root/postgres-gundem-kur.sh` kullanın. Mevcut Cloudflare rotasında **Type** değerini `HTTP`, **URL** değerini `postgres-gundem:8080` yapın. Bağlayıcı Compose ile yeniden oluşturuluyorsa aşağıdaki [Cloudflare Tunnel](#cloudflare-tunnel) ağ ayarını da uygulayın.
 
-Root olarak aşağıdaki komutları çalıştırın. Adımlar dış basın arşivini içeren v1.2.0 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.2.0)
+Root olarak aşağıdaki komutları çalıştırın. Adımlar dış basın arşivini içeren v1.2.1 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.2.1)
 
 ```bash
 set -e
 cd /root
 mkdir -p postgres-gundem-kurulum
 cd postgres-gundem-kurulum
-url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.0
+url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.1
 curl -fLO "$url/kurulum.tar.gz"
 curl -fLO "$url/kurulum.tar.gz.sha256"
 sha256sum -c kurulum.tar.gz.sha256
@@ -54,7 +54,7 @@ Modeli başka makinede indirdiyseniz `bash get-model.sh /root/model.gguf` kullan
 Eski Docker kurulumunda saatlik yazılım denetimini kaldırmak için root oturumunda aşağıdaki komutu bir kez çalıştırın. Betik yalnızca güncelleyici konteynerini yeniden başlatır.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.0/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
 ```
 
 ### Çalışan Hetzner panelinden geçiş

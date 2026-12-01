@@ -39,13 +39,15 @@ const esc = (v) =>
 const fmtDate = (
   v,
   options = { day: "numeric", month: "short", year: "numeric" },
-) =>
-  v
-    ? new Intl.DateTimeFormat("tr-TR", {
-        timeZone: "Europe/Istanbul",
-        ...options,
-      }).format(new Date(v.length === 10 ? v + "T12:00:00Z" : v))
-    : "";
+) => {
+  if (!v) return "";
+  const day = new Date(v.length === 10 ? v + "T12:00:00Z" : v);
+  if (!Number.isFinite(day.getTime())) return "";
+  return new Intl.DateTimeFormat("tr-TR", {
+    timeZone: "Europe/Istanbul",
+    ...options,
+  }).format(day);
+};
 const recent = (a, b) =>
   (b.date || "").localeCompare(a.date || "") ||
   (b.score || 0) - (a.score || 0) ||
@@ -110,7 +112,8 @@ function sorted(kind) {
   return dataset.items.filter((i) => i.kind === kind).sort(recent);
 }
 function displayDay(i) {
-  return i.date ? '<time class="date">' + esc(fmtDate(i.date)) + "</time>" : "";
+  const day = fmtDate(i.date);
+  return day ? '<time class="date">' + esc(day) + "</time>" : "";
 }
 function itemAttrs(i) {
   return 'type="button" data-item="' + esc(i.id) + '"';
@@ -590,19 +593,24 @@ async function load() {
   if (loading) return;
   loading = true;
   $("refresh").disabled = true;
+  let received = false;
   try {
     const res = await fetch("/api/bulletin", {
       cache: "no-cache",
       signal: AbortSignal.timeout(15000),
     });
     if (!res.ok) throw Error("HTTP " + res.status);
+    received = true;
     dataset = await res.json();
     render();
-  } catch {
+  } catch (error) {
     $("health").hidden = false;
-    $("health").textContent = "Panele ulaşılamadı. Bağlantı yeniden denenecek.";
+    $("health").textContent = received
+      ? "Bülten yanıtı görüntülenemedi. Bir sonraki yenilemede tekrar denenecek."
+      : "Panele ulaşılamadı. Bağlantı yeniden denenecek.";
     $("connection").className = "connection warn";
-    $("connection").lastElementChild.textContent = "Bağlantı kesildi";
+    $("connection").lastElementChild.textContent = received ? "Görüntüleme hatası" : "Bağlantı kesildi";
+    console.warn("Bülten yenilenemedi", error);
   } finally {
     loading = false;
     $("refresh").disabled = false;

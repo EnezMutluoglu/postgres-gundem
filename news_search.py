@@ -7,6 +7,8 @@ import time
 from datetime import datetime, timezone
 from flask import abort, render_template, request
 
+from feeds import source_day
+
 SCHEMA = """
 CREATE VIRTUAL TABLE IF NOT EXISTS news_fts USING fts5(title,body,story UNINDEXED,kind UNINDEXED,tokenize='unicode61 remove_diacritics 2');
 CREATE TABLE IF NOT EXISTS news_dirty(doc INTEGER PRIMARY KEY);
@@ -143,7 +145,7 @@ def document(con, doc, editorial):
         ),
         kind=i["kind"],
         story=i["id"],
-        date=i.get("date") or row["observed"][:10],
+        date=source_day(i.get("date")) or row["observed"][:10],
         link=i.get("url", ""),
         lang="en",
         phrases=phrases,
