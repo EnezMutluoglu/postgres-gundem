@@ -5,9 +5,9 @@ set -euo pipefail
 docker info >/dev/null
 docker compose version >/dev/null
 
-tag=v1.2.0
+tag=v1.2.1
 bundle=kurulum.tar.gz
-package_sha=3c6e3d2205e6fae4acb2c9462000387502605ff4f4248ac133795140a16ed4db
+package_sha=64d550029105fa01932d27da8ebef7babbb71bc18a65d9a78b4ca20b7d5d552f
 export PG_ROOT=/srv/postgres-gundem
 mode=${1:-kur}
 [[ $mode == kur || $mode == --sadece-guncelleyici ]] || { echo 'Kullanım: bash postgres-gundem-kur.sh [--sadece-guncelleyici]' >&2; exit 1; }
