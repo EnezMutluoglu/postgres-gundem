@@ -22,6 +22,16 @@ CREATE TABLE IF NOT EXISTS translation_tasks(
 CREATE TABLE IF NOT EXISTS translation_memory(
  language TEXT NOT NULL, original TEXT NOT NULL, translation TEXT NOT NULL, saved_at INTEGER,
  PRIMARY KEY(language,original)) WITHOUT ROWID;
+CREATE TABLE IF NOT EXISTS translation_candidates(
+ kind TEXT,ref TEXT,part INTEGER,source TEXT NOT NULL,candidate TEXT NOT NULL,
+ PRIMARY KEY(kind,ref,part)) WITHOUT ROWID;
+CREATE TRIGGER IF NOT EXISTS clean_translation_candidate AFTER DELETE ON translation_tasks BEGIN
+ DELETE FROM translation_candidates WHERE kind=OLD.kind AND ref=OLD.ref AND part=OLD.part;
+END;
+CREATE TABLE IF NOT EXISTS translation_reviews(
+ id INTEGER PRIMARY KEY, language TEXT NOT NULL,original TEXT NOT NULL,previous TEXT NOT NULL,
+ translation TEXT NOT NULL,reason TEXT NOT NULL,checks TEXT NOT NULL,approved_at INTEGER NOT NULL);
+CREATE INDEX IF NOT EXISTS approved_translation ON translation_reviews(language,original,id);
 """
 
 
@@ -119,6 +129,12 @@ def timeout(default):
     return min(default, remaining)
 
 
+def candidate(source, value):
+    if hasattr(LOCAL, "until"):
+        LOCAL.proposal = (source, value)
+    return value
+
+
 def run(
     db, kind, ref, part, source, language, produce, commit, *, health=None, seconds=3600
 ):
@@ -154,6 +170,7 @@ def translate_field(db, key, memory_key, produce, commit, health, seconds):
             ON CONFLICT(kind,ref,part) DO UPDATE SET attempts=excluded.attempts,status='working',due=excluded.due,checked_at=excluded.checked_at""",
             (*key, attempt, now + seconds + 10, now),
         )
+    LOCAL.proposal = None
     try:
         with deadline(seconds):
             result = produce(attempt)
@@ -176,10 +193,17 @@ def translate_field(db, key, memory_key, produce, commit, health, seconds):
                 else "Yerel çeviri isteği tamamlanamadı."
             )
         with db() as con:
-            con.execute(
+            changed = con.execute(
                 "UPDATE translation_tasks SET attempts=?,status=?,due=?,detail=? WHERE kind=? AND ref=? AND part=?",
                 (attempt, status, int(time.time()) + delay, reason, *key),
-            )
+            ).rowcount
+            if not changed:
+                return "done"  # The administrator accepted the text during inference.
+            if LOCAL.proposal and not transport:
+                con.execute(
+                    "INSERT OR REPLACE INTO translation_candidates VALUES(?,?,?,?,?)",
+                    (*key, *LOCAL.proposal),
+                )
             con.execute(
                 "INSERT OR REPLACE INTO state VALUES('translation_error',?)",
                 (
@@ -196,10 +220,19 @@ def translate_field(db, key, memory_key, produce, commit, health, seconds):
             )
         logging.info("Çeviri %s (%s, deneme %s): %s", status, key[0], attempt, reason)
         return "offline" if offline else status
+    finally:
+        del LOCAL.proposal
     with db() as con:
+        con.execute("BEGIN IMMEDIATE")
+        saved = con.execute(
+            "SELECT translation FROM translation_memory WHERE language=? AND original=?",
+            memory_key,
+        ).fetchone()
+        if saved:
+            result = saved[0]
         if result:
             con.execute(
-                "INSERT INTO translation_memory(language,original,translation,saved_at) VALUES(?,?,?,?)",
+                "INSERT OR IGNORE INTO translation_memory(language,original,translation,saved_at) VALUES(?,?,?,?)",
                 (*memory_key, result, int(time.time())),
             )
         commit(con, result)

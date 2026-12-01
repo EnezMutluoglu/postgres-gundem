@@ -5,6 +5,8 @@ import logging
 import os
 import re
 import sqlite3
+import shutil
+import tempfile
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -18,6 +20,9 @@ from waitress import serve
 from langdetect import DetectorFactory, LangDetectException, detect_langs
 from archive import archive
 from admin import register
+import catalog
+import dba_review
+import upgrade_reports
 
 import feeds
 import community
@@ -75,11 +80,15 @@ def initialize():
         tasks.setup(con)
         community.setup(con)
         news_search.setup(con)
+        catalog.setup(con)
+        upgrade_reports.setup(con)
         # Apply the same checks to translations produced by earlier releases.
         stale = [
             (original, translation)
             for original, translation in con.execute(
-                "SELECT original, translation FROM texts WHERE translation <> ''"
+                """SELECT original,translation FROM texts WHERE translation<>''
+                   AND NOT EXISTS (SELECT 1 FROM translation_reviews h WHERE h.language='en'
+                       AND h.original=texts.original AND h.translation=texts.translation)"""
             )
             if EDITORIAL.get(original) != translation
             and (
@@ -131,6 +140,7 @@ def save(source, items):
             seq += 1
             row = (item["id"], source, data, seq, now())
             con.execute("INSERT INTO item_history VALUES(?,?,?,?,?)", row)
+            upgrade_reports.mark(con, seq, item, json.loads(old[0]) if old else None)
             queue_official(con, item)
             con.execute(
                 "INSERT OR REPLACE INTO items VALUES(?,?,?,?,?)",
@@ -244,6 +254,7 @@ def hourly():
         start = time.monotonic()
         try:
             refresh()
+            upgrade_reports.recheck_notes(db, save)
         except Exception:
             logging.exception("Güncelleme kesildi")
         time.sleep(max(1, 3600 - (time.monotonic() - start)))
@@ -519,6 +530,7 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
         with urlopen(req, timeout=tasks.timeout(MODEL_TIMEOUT)) as response:
             result = json.load(response)
         answer = result["content"].strip()
+        tasks.candidate(original, answer)
         if not answer or result.get("stop_type") == "limit" or result.get("truncated"):
             raise ValueError("Eksik çeviri")
         return answer
@@ -532,6 +544,7 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
         )
         with urlopen(req, timeout=tasks.timeout(MODEL_TIMEOUT)) as result:
             answer = json.load(result)["text"].strip()
+        tasks.candidate(original, answer)
         if not answer or (answer == original and len(original.split()) > 4):
             raise ValueError("Eksik çeviri")
         return answer
@@ -575,6 +588,7 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
     with urlopen(req, timeout=tasks.timeout(MODEL_TIMEOUT)) as result:
         choice = json.load(result)["choices"][0]
     answer = choice["message"]["content"].strip()
+    tasks.candidate(original, answer)
     if (
         not answer
         or choice.get("finish_reason") == "length"
@@ -656,9 +670,16 @@ def masked_translation(original, *, source_lang="en", literal=False):
         masked, explicit_terms=True, literal=literal, source_lang=source_lang
     )
     markers = re.compile(r"\[\[\s*T\s*(\d+)\s*\]\]")
+
+    def restore_token(match):
+        index = int(match[1])
+        return values[index] if index < len(values) else match[0]
+
+    restored = markers.sub(restore_token, result)
+    tasks.candidate(original, restored)
     if sorted(markers.findall(result)) != sorted(str(i) for i in range(len(values))):
         raise ValueError("Teknik terim çeviride korunmadı")
-    return markers.sub(lambda m: values[int(m[1])], result)
+    return restored
 
 
 def translate(original, *, guided=False):
@@ -707,6 +728,7 @@ def translate(original, *, guided=False):
     else:
         result = model_text(original, explicit_terms=True, literal=True)
     result = normalize_translation(original, result)
+    tasks.candidate(original, result)
     if not identifiers_preserved(original, result) or not versions_preserved(
         original, result
     ):
@@ -837,6 +859,10 @@ def press_translation(original, language, *, guided=False):
             original, result
         ):
             raise ValueError("Çevirideki sürüm veya teknik terim doğrulanamadı")
+    return verify_turkish(original, result)
+
+
+def verify_turkish(original, result):
     if len(original.split()) > 3 and original.casefold() == result.casefold():
         raise ValueError("Türkçe çeviri bekleniyor")
     if len(result) >= 50:
@@ -993,6 +1019,46 @@ def safe_instruction(source, target):
     return True
 
 
+def review_checks(original, target, lang):
+    issues = []
+    if not target.strip():
+        return ["Türkçe öneri boş."]
+    if not identifiers_preserved(original, target):
+        left, right = comparable_texts(original, target)
+        from collections import Counter
+
+        src = Counter(TECHNICAL.findall(left))
+        dst = Counter(TECHNICAL.findall(right))
+        for prefix, tokens in (("Eksik", src - dst), ("Eklenen", dst - src)):
+            if tokens:
+                issues.append(
+                    prefix + " terim veya değer: " + ", ".join(tokens.elements())
+                )
+    if not versions_preserved(original, target):
+        issues.append(
+            "Sürüm veya sayı sırası uyuşmuyor: "
+            + " → ".join(re.findall(r"\d+(?:\.\d+)*", original))
+        )
+    if lang == "en":
+        for phrase, turkish, pat in glossary_for(original):
+            if not terms_preserved([(phrase, turkish, pat)], target):
+                issues.append(f"Terim: {phrase} → {turkish}")
+        if not reasons_supported(original, target):
+            issues.append("Talimatın gerekçesini kaynak cümleyle karşılaştırın.")
+        if not safe_instruction(original, target):
+            issues.append(
+                "Koşulu, olumsuzluğu ve işlem sırasını kaynak cümleyle karşılaştırın."
+            )
+    if re.search(r"\[\[T\d+\]\]", target):
+        issues.append("Çözülmemiş çeviri yer tutucusu var.")
+    if lang != "tr":
+        try:
+            verify_turkish(original, target)
+        except ValueError as exc:
+            issues.append(str(exc))
+    return issues
+
+
 def translate_round():
     with db() as con:
         items = [json.loads(r[0]) for r in con.execute("SELECT data FROM items")]
@@ -1081,6 +1147,11 @@ def bulletin():
         ]
         sources = {r["name"]: dict(r) for r in con.execute("SELECT * FROM sources")}
         tr = dict(EDITORIAL)
+        tr.update(
+            con.execute("""SELECT t.original,t.translation FROM texts t WHERE EXISTS
+            (SELECT 1 FROM translation_reviews h WHERE h.original=t.original AND h.language='en')""")
+        )
+        material = dict(con.execute("SELECT id,seq FROM notice_material"))
         fallback = {
             r[0]
             for r in con.execute(
@@ -1093,6 +1164,7 @@ def bulletin():
         ):
             item = json.loads(row["data"])
             item.update(seq=row["seq"], observed=row["observed"], source=row["source"])
+            item["alert_seq"] = material.get(item["id"], row["seq"])
             item["date"] = feeds.source_day(item.get("date"))
             for s in text_fields(item):
                 if s not in tr:
@@ -1134,7 +1206,21 @@ def no_stale_alerts(response):
     return response
 
 
-register(app, DATA, MODEL, db, pending_count)
+verify_admin = register(app, DATA, MODEL, db, pending_count)
+dba_review.register(app, db, verify_admin, review_checks)
+upgrade_reports.register(app, db, EDITORIAL)
+catalog.register(app, db)
+catalog.register_admin(app, db, verify_admin)
+for route, filename in (
+    ("/profiller", "profile.html"),
+    ("/katalog", "catalog.html"),
+    ("/gecis", "upgrade.html"),
+):
+    app.add_url_rule(
+        route,
+        endpoint="page_" + filename.split(".")[0],
+        view_func=lambda filename=filename: app.send_static_file(filename),
+    )
 community.register(app, db)
 news_search.register(app, db, EDITORIAL)
 
@@ -1168,8 +1254,8 @@ def maintenance_archive(version=None):
                 saved = con.execute(
                     "SELECT translation FROM texts WHERE original=?", (phrase,)
                 ).fetchone()
-                translations[phrase] = EDITORIAL.get(phrase) or (
-                    saved[0] if saved else ""
+                translations[phrase] = (
+                    saved[0] if saved and saved[0] else EDITORIAL.get(phrase, "")
                 )
         status = con.execute(
             "SELECT success,error FROM sources WHERE name='maintenance'"
@@ -1195,12 +1281,31 @@ def monthly():
         time.sleep(60)
 
 
+def catalog_scratch():
+    # Downloaded repository indexes can exceed the container's 64 MiB /tmp.
+    # Only this application's disposable per-process directories carry our marker.
+    parent = DATA / ".catalog-work"
+    parent.mkdir(mode=0o700, exist_ok=True)
+    for path in parent.glob("run-*"):
+        if (
+            not path.is_symlink()
+            and path.is_dir()
+            and (path / ".postgres-gundem-temp").is_file()
+        ):
+            shutil.rmtree(path)
+    folder = Path(tempfile.mkdtemp(prefix="run-", dir=parent))
+    (folder / ".postgres-gundem-temp").touch()
+    tempfile.tempdir = str(folder)
+
+
 if __name__ == "__main__":
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
     initialize()
-    workers = [hourly, translate_pending]
+    catalog_scratch()
+    feeds.core_fetch = lambda url, primary: catalog.fetch_core(db, url, primary)
+    workers = [hourly, translate_pending, lambda: catalog.worker(db)]
     workers.append(lambda: news_search.index(db, EDITORIAL))
     workers.extend(
         [

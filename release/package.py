@@ -56,9 +56,13 @@ def package(arch, engine, model, output):
         "licenses/NVIDIA-Open-Model-License.txt", "release/build-engine.sh", "release/package.py",
     )
     paths = {name: ROOT / name for name in required}
-    for directory, pattern in (("licenses", "*"), ("static", "**/*"), ("tests", "test_*.py")):
+    for name in ("dba_review.py", "upgrade_reports.py"):
+        paths[name] = ROOT / name
+    for directory, pattern in ((".", "catalog*.py"), (".", "distro_*.py"), ("distro_keys", "*"),
+                               ("licenses", "*"), ("static", "**/*"), ("tests", "test_*.py"),
+                               ("tests", "test_*.mjs"), ("tests/fixtures", "**/*")):
         for path in (ROOT / directory).glob(pattern):
-            if path.is_file():
+            if path.is_file() and ".sync-conflict-" not in path.name:
                 paths[path.relative_to(ROOT).as_posix()] = path
     paths[f".runtime/{MODEL}"] = model
     paths[f".runtime/{engine_name}"] = engine

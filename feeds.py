@@ -19,6 +19,7 @@ PGXN = "https://pgxn.org"
 SOURCE_HOSTS = {urlsplit(site).hostname for site in (PG, CF, PGXN)}
 _cache = {}
 _lock = threading.Lock()
+core_fetch = None
 
 
 def trusted(url):
@@ -34,6 +35,12 @@ class SourceRedirect(HTTPRedirectHandler):
 
 
 def fetch(url):
+    if core_fetch and urlsplit(url).hostname == urlsplit(PG).hostname:
+        return core_fetch(url, _fetch_primary)
+    return _fetch_primary(url)
+
+
+def _fetch_primary(url):
     for attempt in range(3):
         try:
             return fetch_once(url)
@@ -147,11 +154,13 @@ def maintenance_index(major):
 
 def maintenance_note(version, url):
     article = page(url).select_one("#docContent div.sect1")
+    is_major = version.endswith(".0")
+    heading_version = version[:-2] if is_major else version
     if article:
         for anchor in article.select("a.id_link"):
             anchor.decompose()
     if article is None or not re.search(
-        rf"\bRelease {re.escape(version)}$", clean(article.select_one("h2"))
+        rf"\bRelease {re.escape(heading_version)}$", clean(article.select_one("h2"))
     ):
         raise ValueError(f"{version} bakım sürümü doğrulanamadı")
     stamp = next(
@@ -165,11 +174,12 @@ def maintenance_note(version, url):
     groups = {}
     verbatim = []
     change_heads = []
+    incompatibilities = []
     for section in article.select("div.sect2"):
         heading = clean(section.select_one("h3"))
-        if heading.endswith("Changes"):
+        if heading.endswith("Changes") and not is_major:
             key = "notes"
-        elif heading.endswith("Migration to Version " + version):
+        elif heading.endswith("Migration to Version " + heading_version):
             key = "scope"
         else:
             continue
@@ -186,6 +196,8 @@ def maintenance_note(version, url):
             else:
                 value = compact(value)
             if value:
+                if is_major and key == "scope" and node.find_parent("li"):
+                    incompatibilities.append(len(blocks))
                 if (
                     key == "notes"
                     and node.parent.name == "li"
@@ -194,7 +206,7 @@ def maintenance_note(version, url):
                     change_heads.append(len(blocks))
                 blocks.append(value)
         groups[key] = blocks
-    if not stamp or not groups.get("notes"):
+    if not stamp or not groups.get("scope" if is_major else "notes"):
         raise ValueError(f"{version} bakım sürümü tarihi veya düzeltmeleri okunamadı")
     return record(
         "maintenance",
@@ -206,6 +218,7 @@ def maintenance_note(version, url):
         date=stamp.isoformat(),
         verbatim=verbatim,
         change_heads=change_heads,
+        **({"incompatibilities": incompatibilities} if is_major else {}),
         **groups,
     )
 

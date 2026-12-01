@@ -117,12 +117,8 @@ def document(con, doc, editorial):
     )
     translations = {}
     for phrase in phrases:
-        tr = editorial.get(phrase)
-        if not tr:
-            stored = con.execute(
-                "SELECT translation FROM texts WHERE original=?", (phrase,)
-            ).fetchone()
-            tr = stored[0] if stored else ""
+        stored = con.execute("SELECT translation FROM texts WHERE original=?", (phrase,)).fetchone()
+        tr = stored[0] if stored and stored[0] else editorial.get(phrase)
         if tr:
             translations[phrase] = tr
     extra = [i["id"]] if i["kind"] == "security" else []

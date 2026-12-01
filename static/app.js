@@ -136,8 +136,8 @@ function alerts() {
     .filter(
       (i) =>
         (i.id === first?.id ||
-          (memory.baseline !== null && i.seq > memory.baseline)) &&
-        memory.read[i.id] !== i.seq,
+          (memory.baseline !== null && (i.alert_seq ?? i.seq) > memory.baseline)) &&
+        (memory.read[i.id] ?? -1) < (i.alert_seq ?? i.seq),
     )
     .sort(
       (a, b) =>
@@ -328,6 +328,7 @@ function render() {
   renderFeature();
   renderCves();
   renderSides();
+  document.dispatchEvent(new CustomEvent("bulletin-ready", { detail: dataset }));
 }
 function table(headers, rows) {
   return (
@@ -393,6 +394,9 @@ function openItem(id) {
     esc(fmtTitle(i)) +
     "</h2>";
   if (i.kind === "security") {
+    if (Number.isInteger(memory.read[id]) && memory.read[id] < (i.alert_seq ?? i.seq)) {
+      html += '<section id="advisory-diff" class="tool-note warn" aria-live="polite">Önceki okuma ile karşılaştırılıyor…</section>';
+    }
     html +=
       '<div class="number">' +
       esc(i.id) +
@@ -508,8 +512,25 @@ function openItem(id) {
   if (activeArchive)
     html += '<button class="history" data-back="1">Listeye dön</button>';
   show(html);
-  memory.read[id] = i.seq;
-  persist();
+  const compare = $("advisory-diff");
+  if (compare) {
+    const query = new URLSearchParams({ id, since: memory.read[id] });
+    fetch("/api/duyuru-farki?" + query)
+      .then(async r => { if (!r.ok) throw Error(); return await r.json(); })
+      .then(data => {
+        if (!compare.isConnected) return;
+        if (!data.changes.length) compare.hidden = true;
+        else compare.innerHTML = "<h3>Son okumandan beri değişenler</h3>" + data.changes.map(c =>
+          "<h4>" + esc(c.label) + '</h4><div class="diff-row"><div><strong>Önceki</strong><p>' +
+          esc(c.before.join("\n") || "Belirtilmemiş") + '</p></div><div class="new"><strong>Güncel</strong><p>' +
+          esc(c.after.join("\n") || "Belirtilmemiş") + "</p></div></div>").join("");
+        memory.read[id] = Math.max(memory.read[id] || 0, i.seq); persist(); renderNotice();
+      })
+      .catch(() => { compare.textContent = "Önceki kayıt şu anda alınamadı. Duyuruyu yeniden açarak tekrar deneyebilirsin."; });
+  } else {
+    memory.read[id] = i.seq;
+    persist();
+  }
   renderNotice();
 }
 const names = {

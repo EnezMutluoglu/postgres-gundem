@@ -6,6 +6,7 @@
     <title>Ayarlar · Postgres Gündem</title>
     <link rel="stylesheet" href="/static/app.css" />
     <link rel="stylesheet" href="/static/settings.css" />
+    <link rel="stylesheet" href="/static/workbench.css" />
     <script defer src="/static/settings.js"></script>
   </head>
   <body>
@@ -27,6 +28,7 @@
     </header>
     <main class="shell settings">
       <h1>Ayarlar</h1>
+      <p><a href="/profiller">Bu cihazdaki kurulum profillerim</a></p>
       <p id="feedback" role="status" aria-live="polite"></p>
       <form id="login" class="card" hidden>
         <h2>Yönetici girişi</h2>
@@ -46,10 +48,17 @@
           <details id="failure-details" hidden><summary>Çeviri hatalarının dağılımı</summary>
             <dl id="failure-list"></dl>
           </details>
+          <details id="review-panel" class="tool-panel"><summary>Sorunlu çevirileri incele</summary>
+            <p id="review-state" class="tool-status" role="status"></p><div id="review-work"></div>
+            <div class="tool-pagination"><button type="button" id="review-prev">Önceki</button><span id="review-page"></span><button type="button" id="review-next">Sonraki</button></div>
+          </details>
           <button hidden id="retry-translations">
             Çevirileri yeniden dene
           </button>
         </section>
+        <section class="card tool-panel"><details id="source-panel"><summary>Katalog kaynakları ve yedekler</summary>
+          <p id="source-state" class="tool-status" role="status"></p><div id="source-work"></div>
+        </details></section>
         <section class="card">
           <h2>Güncellemeler</h2>
           <dl id="release-list"></dl>
@@ -62,5 +71,6 @@
         <button id="logout">Oturumu kapat</button>
       </div>
     </main>
+    <script type="module" src="/static/admin-review.mjs"></script>
   </body>
 </html>

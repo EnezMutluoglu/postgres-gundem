@@ -8,6 +8,12 @@
 !community.py
 !translation_jobs.py
 !news_search.py
+!upgrade_reports.py
+!dba_review.py
+!catalog*.py
+!distro_*.py
+!distro_keys/
+!distro_keys/**
 !templates/
 !templates/**
 !turkish.json
@@ -23,4 +29,5 @@
 !deploy/
 !deploy/container/
 !deploy/container/**
+**/*.sync-conflict-*
 

@@ -1,0 +1,244 @@
+.tools-main {
+  max-width: 1120px;
+  padding-bottom: 4rem;
+}
+.tools-main .page-heading {
+  flex-wrap: wrap;
+  gap: 1rem;
+}
+.tools-nav,
+.tool-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  align-items: center;
+}
+.tools-nav a {
+  font-weight: 650;
+}
+.tool-panel {
+  padding: clamp(1rem, 2.2vw, 1.7rem);
+  margin-block: 1rem;
+}
+.tool-panel h2,
+.profile-overview h2 {
+  margin: 0 0 0.45rem;
+  font-size: 1.22rem;
+}
+.tool-panel h3 {
+  font-size: 1.03rem;
+  margin: 1.1rem 0 0.35rem;
+}
+.tool-panel p,
+.profile-overview p {
+  margin: 0.45rem 0;
+}
+.tool-panel label,
+.tool-field {
+  display: grid;
+  gap: 0.3rem;
+  font-size: 0.91rem;
+  font-weight: 650;
+  min-width: 0;
+}
+.tool-panel :is(input, select, textarea),
+.profile-overview select {
+  max-width: 100%;
+  min-width: 0;
+  padding: 0.53rem 0.68rem;
+  font: inherit;
+  color: var(--ink);
+  background: white;
+  border: 1px solid #9bafbb;
+  border-radius: 5px;
+}
+.tool-panel textarea {
+  width: 100%;
+  resize: vertical;
+  min-height: 5rem;
+}
+.tool-panel input[type="file"] {
+  border: 0;
+  padding-inline: 0;
+}
+.tool-panel section,
+.tool-panel details + details {
+  margin-top: 0.8rem;
+}
+.tool-panel summary {
+  cursor: pointer;
+  font-weight: 650;
+}
+.tool-panel pre,
+.diff-row p {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.tool-panel pre {
+  background: var(--surface);
+  padding: 0.7rem 1rem;
+  border-radius: 5px;
+  font-size: 0.83rem;
+}
+.tool-grid {
+  display: grid;
+  gap: 0.8rem 1rem;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 200px), 1fr));
+  margin: 0.9rem 0;
+}
+.tool-grid.wide {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 285px), 1fr));
+}
+.tool-grid.wide > div {
+  display: grid;
+  align-content: start;
+  gap: 0.5rem;
+}
+.tool-grid.wide small {
+  min-height: 2.8em;
+  color: var(--muted);
+  line-height: 1.4;
+}
+.tool-grid.wide button {
+  justify-self: start;
+}
+#profile-form .tool-actions {
+  margin-top: 1rem;
+}
+#profile-form textarea {
+  font: 0.87rem/1.5 var(--mono);
+}
+#profile-form input[type="file"]::file-selector-button {
+  color: var(--blue);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  padding: 0.4rem 0.7rem;
+  margin-right: 0.5rem;
+}
+.tool-primary,
+.tool-secondary {
+  font: inherit;
+  font-weight: 650;
+  border-radius: 5px;
+  padding: 0.43rem 0.8rem;
+  border: 1px solid var(--line);
+  cursor: pointer;
+}
+.tool-primary {
+  color: white;
+  background: var(--blue);
+  border-color: var(--blue);
+}
+.tool-secondary {
+  color: var(--blue);
+  background: white;
+}
+.tool-status {
+  color: var(--muted);
+  font-size: 0.93rem;
+}
+.tool-status:empty {
+  display: none;
+}
+.tool-table {
+  width: 100%;
+  margin: 0.7rem 0;
+  font-size: 0.92rem;
+  border-collapse: collapse;
+}
+.tool-table th,
+.tool-table td {
+  border-bottom: 1px solid var(--line);
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+.tool-table th {
+  background: var(--surface);
+}
+.tool-results > article,
+.tool-list > details {
+  padding: 0.85rem 0;
+  border-bottom: 1px solid var(--line);
+}
+.tool-results h3,
+.tool-results h4 {
+  margin: 0.2rem 0;
+}
+.tool-list .empty {
+  text-align: left;
+}
+.tool-note {
+  background: #f6f9fb;
+  border-left: 3px solid var(--blue);
+  padding: 0.55rem 0.8rem;
+}
+.tool-note.warn {
+  border-color: #ad7400;
+  background: #fff6df;
+}
+.tool-note.danger {
+  border-color: #a63135;
+  background: #fff2f1;
+}
+.profile-overview {
+  margin-block: 1rem 1.4rem;
+  padding: 0.9rem 1rem;
+  border-left: 3px solid var(--teal);
+}
+.profile-overview .tool-actions {
+  justify-content: space-between;
+}
+.profile-overview .tool-actions h2 {
+  margin: 0;
+}
+.profile-overview select {
+  font: inherit;
+  padding: 0.25rem;
+}
+.diff-row {
+  display: grid;
+  gap: 0.5rem;
+  grid-template-columns: 1fr 1fr;
+}
+.diff-row > div {
+  background: var(--surface);
+  padding: 0.6rem 0.8rem;
+  min-width: 0;
+}
+.diff-row .new {
+  background: #e7f4ec;
+}
+#review-work {
+  overflow-wrap: anywhere;
+}
+#review-work dd {
+  white-space: pre-wrap;
+}
+.settings .tool-panel textarea {
+  margin-bottom: 0.7rem;
+}
+.tool-issues {
+  color: #8d3520;
+}
+.tool-pagination {
+  display: flex;
+  gap: 1rem;
+  flex-wrap: wrap;
+  align-items: center;
+  margin-top: 1rem;
+}
+@media (max-width: 660px) {
+  .diff-row {
+    grid-template-columns: 1fr;
+  }
+  .tool-table th,
+  .tool-table td {
+    padding: 0.4rem;
+  }
+  .tools-main .page-heading {
+    margin-block: 1.3rem;
+  }
+}

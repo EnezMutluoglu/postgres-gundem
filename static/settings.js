@@ -20,7 +20,8 @@ async function api(path, body) {
       el("dashboard").hidden = true;
       el("login").hidden = false;
     }
-    throw Error(
+    const response = await res.json().catch(() => ({}));
+    const failure = Error(response.error ||
       {
         401: "Oturum açın veya parolanızı kontrol edin.",
         403: "Sayfayı yenileyip tekrar deneyin.",
@@ -29,6 +30,9 @@ async function api(path, body) {
         503: "Yönetim hizmeti hazır değil.",
       }[res.status] || "İstek tamamlanamadı.",
     );
+    failure.status = res.status;
+    failure.checks = response.checks || [];
+    throw failure;
   }
   return res.json();
 }
@@ -84,6 +88,14 @@ async function refresh() {
     ["İşlem", r.message],
   ]);
   el("retry-translations").hidden = !s.original_only;
+  const problemLabel = Array.from(el("health-list").querySelectorAll("dt")).find(n => n.textContent === "Çevirisi sorunlu bölüm");
+  if (problemLabel && s.original_only > 0) {
+    const open = document.createElement("button");
+    open.type = "button"; open.textContent = String(s.original_only);
+    open.setAttribute("aria-label", s.original_only + " sorunlu bölümü incele");
+    open.onclick = () => { el("review-panel").open = true; el("review-panel").scrollIntoView({block:"nearest"}); };
+    problemLabel.nextElementSibling.replaceChildren(open);
+  }
   const sources = { official: "Resmî bülten", press: "Başlık veya özet", body: "Makale gövdesi" };
   const failures = s.failures || [];
   el("failure-details").hidden = !failures.length;

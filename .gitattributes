@@ -1,4 +1,6 @@
 * text=auto eol=lf
 *.woff2 binary
 *.png binary
+*.gpg binary
+tests/fixtures/distro/*.xml -text
 

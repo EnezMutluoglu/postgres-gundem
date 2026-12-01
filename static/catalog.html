@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Eklenti kataloğu · Postgres Gündem</title>
+    <link rel="icon" href="/static/elephant.png" />
+    <link rel="stylesheet" href="/static/app.css" />
+    <link rel="stylesheet" href="/static/workbench.css" />
+    <script type="module" src="/static/catalog-ui.mjs"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="shell mast-inner">
+        <a class="brand" href="/"
+          ><img src="/static/elephant.png" alt="" width="37" height="38" /><span
+            >Postgres<span class="brand-light">Gündem</span></span
+          ></a
+        >
+        <nav aria-label="Ana menü">
+          <a href="/">Bülten</a><a href="/profiller">Profiller</a
+          ><a href="/katalog" class="active" aria-current="page"
+            >Eklenti kataloğu</a
+          ><a href="/gecis">Geçiş raporu</a>
+        </nav>
+      </div>
+    </header>
+    <main class="shell tools-main">
+      <div class="page-heading">
+        <h1>Eklenti kataloğu<span>.</span></h1>
+      </div>
+
+      <section class="card tool-panel">
+        <form id="catalog-form" class="tool-actions" role="search">
+          <label
+            >Eklenti adı
+            <input
+              type="search"
+              id="catalog-q"
+              maxlength="160"
+              placeholder="Örn. PostGIS" /></label
+          ><button class="tool-primary">Ara</button>
+        </form>
+        <div class="tool-grid">
+          <label
+            >Paket tablosunda dağıtım
+            <select id="package-distro"></select
+          ></label>
+          <label
+            >Paket tablosunda mimari
+            <select id="package-arch"></select
+          ></label>
+        </div>
+        <p class="tool-status" id="catalog-state" role="status"></p>
+        <div id="catalog-results" class="tool-results"></div>
+        <div class="tool-pagination">
+          <button class="tool-secondary" id="prev-page">Önceki</button
+          ><span id="page-no"></span
+          ><button class="tool-secondary" id="next-page">Sonraki</button>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

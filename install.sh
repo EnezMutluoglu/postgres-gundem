@@ -73,7 +73,7 @@ stage_asset() {
 }
 
 apt-get update -qq
-runtime_packages=(ca-certificates curl python3-venv libgomp1)
+runtime_packages=(ca-certificates curl python3-venv libgomp1 gpgv zstd)
 if [[ -n $bundled_engine ]]; then runtime_packages+=(iproute2 procps); fi
 apt-get install -y --no-install-recommends "${runtime_packages[@]}"
 install -d -m 755 "$root/models" "$root/llama"
@@ -121,6 +121,9 @@ elif [[ "$(cat "$root/llama/release" 2>/dev/null || true)" != "$release" ]] || !
 fi
 
 install -m 644 app.py admin.py feeds.py community.py translation_jobs.py news_search.py archive.py turkish.json requirements.txt VERSION "$root/"
+install -m 644 upgrade_reports.py dba_review.py catalog*.py distro_*.py "$root/"
+install -d "$root/distro_keys"
+install -m 644 distro_keys/* "$root/distro_keys/"
 install -d -m 755 "$root/templates"
 install -m 644 templates/*.html "$root/templates/"
 if [[ -f deploy/tunel-koprusu.sh ]]; then install -m 755 deploy/tunel-koprusu.sh "$root/tunel-koprusu.sh"; fi
@@ -129,7 +132,7 @@ if [[ -d licenses ]]; then
   install -m 644 licenses/* "$root/licenses/"
 fi
 install -d -m 755 "$root/static/fonts"
-install -m 644 static/*.{html,js,css,svg,png} "$root/static/"
+install -m 644 static/*.{html,js,mjs,css,svg,png} "$root/static/"
 install -m 644 static/fonts/* "$root/static/fonts/"
 chown -R root:root "$root/static" "$root/llama"
 chmod 755 "$root/static" "$root/static/fonts"

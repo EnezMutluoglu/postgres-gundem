@@ -11,7 +11,9 @@
     <link rel="icon" href="/static/elephant.png" />
     <link rel="stylesheet" href="/static/app.css" />
     <link rel="stylesheet" href="/static/press.css" />
+    <link rel="stylesheet" href="/static/workbench.css" />
     <script src="/static/app.js" defer></script>
+    <script type="module" src="/static/profile-home.mjs"></script>
   </head>
   <body>
     <header class="mast">
@@ -57,6 +59,13 @@
       </form>
       <div id="health" role="status" hidden></div>
       <section id="notice" class="notice" hidden aria-live="polite"></section>
+      <section class="card profile-overview" id="bana-ozel" aria-labelledby="profile-heading">
+        <div class="tool-actions"><h2 id="profile-heading">Beni etkileyenler</h2><div class="tools-nav"><a href="/profiller">Profillerim</a><a href="/gecis">Geçiş raporu</a></div></div>
+        <label id="active-profile-label" hidden>Kurulum <select id="active-profile"></select></label>
+        <p id="profile-summary" class="tool-status" role="status">Kişisel profil okunuyor…</p>
+        <div id="profile-findings" class="tool-list"></div>
+        <p id="home-calendar" class="tool-status"></p>
+      </section>
       <div class="layout">
         <section id="yamalar" class="main-col">
           <div class="section-title">
@@ -127,6 +136,7 @@
               <button class="more" id="all-ext">
                 Eklenti arşivini aç <i data-icon="book"></i>
               </button>
+              <a class="more" href="/katalog">Eklenti uyumluluk tablosu →</a>
             </div>
           </section>
         </aside>

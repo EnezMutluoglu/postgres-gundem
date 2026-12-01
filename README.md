@@ -2,7 +2,19 @@
 
 PostgreSQL’in güvenlik duyurularını, etkilenen ve düzeltilen sürümleri, geliştirme notlarını ve eklentileri Türkçe gösteren tek sayfalık bülten. Haber kaynakları saatte bir kontrol edilir. Etkilenen sürüm ve yama bilgisi PostgreSQL’in yayımladığı kayıtlardan okunur. Ağ bağlantısı kesildiğinde son bülten okunabilir.
 
-**Bakım sürümü arşivi** PostgreSQL 15 ve sonraki ana sürümlerin yayımlanmış bakım notlarını ilk kurulumda ve eski panelden geçişte toplar. **Sürüm sürüm bakım notlarını oku** bağlantısında ana sürümü ve bakım sürümünü seçin. Her sürüm sayfasında geçiş talimatları, düzeltilen sorunlar ve resmî belge bağlantısı bulunur. Yerel çeviriler hazır oldukça özgün paragrafların yanında saklanır. Sonraki taramalarda kaydedilmiş sürüm sayfaları atlanır. Eksik kalanlar bir sonraki taramada tamamlanır.
+## Kendi kurulumunu takip et
+
+**Kurulum profilleri** sayfasında PostgreSQL sürümünü, dağıtımı, mimariyi ve kullandığın depoyu seç. Gerektiğinde RPM modül akışını ve kurulu paketin tam sürümünü gir. Birden fazla ortam tanımlayabilirsin. Paket ve eklentileri elle ekleyebilir veya sayfadaki salt okunur komutlarla hazırladığın dosyayı içe aktarabilirsin. Profiller ve dosya içeriği tarayıcında kalır. Ana sayfadaki **Beni etkileyenler** kartı seçtiğin ortam için geçerli kanıtları ve eksik bilgileri gösterir.
+
+**Eklenti kataloğu** PostgreSQL 15 ve sonrasını, Debian, Ubuntu, RHEL, Rocky Linux, AlmaLinux ve Fedora için ARM64 ve x86-64 paketlerini izler. Projenin uyumluluk beyanı, dağıtımın güvenlik duyurusu ve seçilen depoda bulunan paket ayrı ayrı okunabilir. Aboneliğe bağlı bir kanalda doğrulama yapılamadığında durum kartta görünür. İlk katalog taraması panel açıldıktan sonra arka planda ilerler. Zaman damgası en son başarılı doğrulamayı gösterir.
+
+**Geçiş raporu** iki bakım sürümü arasındaki kayıtlı notları toplar. Ana sürüm geçişlerinde aradaki her ana sürümün geçiş ve uyumsuzluk belgelerini, hedef serinin bakım notlarını ve profildeki eklentilerin uyumluluğunu gösterir. Koşulları özgün belgede de okuyabilirsin. Eksik belge varsa rapor sürüm numarasını listeler. Ana sayfadaki takvim planlı bakım tarihini ve seçili serinin destek sonunu gösterir.
+
+**Duyuru değişiklikleri** daha önce okuduğun bir güvenlik kaydındaki etkilenen sürüm, düzeltme veya talimat değiştiğinde kırmızı uyarıyı yeniden açar. Kaydın eski ve yeni metnini karşılaştırabilirsin.
+
+**Yönetici ayarları** üzerinden hatalı çevirinin özgün metnini ve varsa model önerisini inceleyebilirsin. Teknik denetim uyarısı kalan bir metni onaylamak için gerekçeni gir. Onaylanan Türkçe aynı kaynak dilinde aynı metne uygulanır. Kaynak yönetiminde önceden onaylanmış eşdeğer adres kesintide devreye girer. Yeni bulunan bir adres, geldiği yayıncı bağlantısıyla birlikte onayına sunulur. Paket ve haber denetimleri arka planda çalışır. Panel yazılımının yeni sürümü için **Şimdi denetle** kullanılır.
+
+**Bakım sürümü arşivi** PostgreSQL 15 ve sonraki ana sürümlerin yayımlanmış bakım notlarını ilk kurulumda ve eski panelden geçişte toplar. **Sürüm sürüm bakım notlarını oku** bağlantısında ana sürümü ve bakım sürümünü seçin. Her sürüm sayfasında geçiş talimatları, düzeltilen sorunlar ve resmî belge bağlantısı bulunur. Yerel çeviriler hazır oldukça özgün paragrafların yanında saklanır. Panel eksik sayfaları sonraki taramalarda tamamlar. Arşivdeki sürüm belgelerini de haftalık olarak sırayla yeniden okur ve değişen metinleri kaydeder.
 
 **Dış basın** sekmesi yayıncı, özgün dil ve tarihle birlikte topluluk haberlerini gösterir. İlk açılışta ve ardından yedi günde bir doğrudan yayın akışları, PostgreSQL topluluğunun iki kaynak dizini, Planet ve 18 bölgesel Google Haberler araması taranır. İlk tarama son 365 günü aylık aralıklara böler. Açık ay haftalık denetlenir ve ay kapandığında son günleri de taranır. Arama kapsamı yayıncıların ve haber dizininin sunduğu sonuçlara bağlıdır. Her görevin zamanı SQLite’a kaydedilir. Başarısız olan görev bir saat sonra yeniden denenir. Arama sonuçlarındaki yeni yayıncılar aday listesine girer. Haber yayımlamak için yayıncının bilinen kaynaklar veya topluluk dizinleriyle eşleşmesi gerekir. Dizinlerden çıkan yayıncılar için üç haftalık doğrulama süresi vardır. [Planet kaynak dizini](https://planet.postgresql.org/feeds.html) · [Uluslararası topluluklar](https://www.postgresql.org/community/international/)
 
@@ -24,22 +36,22 @@ Varsayılan çevirmen TranslateGemma 4B Q4_K_M, 40 DBA cümlesinin 38'inde tekni
 
 Linux ARM64 veya x86-64, Docker Engine ve Compose v2 gerekir. Kurucu sunucudaki Bash, Python 3.9+, OpenSSL 3, curl ve tar araçlarını kullanır. Model sunucunun işlemcisiyle çalışır. Ağırlıkları bellek eşleme ile açar ve bir seferde bir metin çevirir. Model ve SQLite yeni sürümlerde de aynı sunucu klasörlerinde kalır.
 
-**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.2.1 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
+**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.3.0 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.0/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
 ```
 
 Kurucu aynı Docker sunucusunda çalışan tek bir `cloudflare/cloudflared` bağlayıcısını otomatik seçer ve tünelin ağından paneli sınar. Birden fazla bağlayıcınız veya özel imajınız varsa `CLOUDFLARED_CONTAINER=konteyner-adı bash /root/postgres-gundem-kur.sh` kullanın. Mevcut Cloudflare rotasında **Type** değerini `HTTP`, **URL** değerini `postgres-gundem:8080` yapın. Bağlayıcı Compose ile yeniden oluşturuluyorsa aşağıdaki [Cloudflare Tunnel](#cloudflare-tunnel) ağ ayarını da uygulayın.
 
-Root olarak aşağıdaki komutları çalıştırın. Adımlar dış basın arşivini içeren v1.2.1 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.2.1)
+Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.3.0 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.3.0)
 
 ```bash
 set -e
 cd /root
 mkdir -p postgres-gundem-kurulum
 cd postgres-gundem-kurulum
-url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.1
+url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.0
 curl -fLO "$url/kurulum.tar.gz"
 curl -fLO "$url/kurulum.tar.gz.sha256"
 sha256sum -c kurulum.tar.gz.sha256
@@ -54,7 +66,7 @@ Modeli başka makinede indirdiyseniz `bash get-model.sh /root/model.gguf` kullan
 Eski Docker kurulumunda saatlik yazılım denetimini kaldırmak için root oturumunda aşağıdaki komutu bir kez çalıştırın. Betik yalnızca güncelleyici konteynerini yeniden başlatır.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.2.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.0/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
 ```
 
 ### Çalışan Hetzner panelinden geçiş
@@ -110,7 +122,7 @@ du -sh /srv/postgres-gundem/{data,arsiv,models,manager}
 | `manager/` | Etkin ve önceki sürüm, geri dönüş kopyası, kesintiye karşı işlem kaydı |
 | `config/` | Yönetici parolasının özeti ve oturum anahtarı |
 
-40 GB disk için en büyük sabit kalem 2,32 GiB'lik modeldir. v1.0.0 ARM64 imaj arşivi 83 MiB, x86-64 imaj arşivi 93 MiB indirir. Konteyner motoru açılmış katmanları ayrıca saklar. Kaynak denetimi aynı haber değişmedikçe yeni kayıt yazmaz. Yeni haberler ve çeviriler canlı SQLite veritabanına eklenir. Her aylık kopya saklanır. Disk doluluğu arttığında eski kopyaları ikinci diske taşıyabilirsiniz. Örnek bir ilk kurulumda veri dizini 268 KiB, arşiv dizini 44 KiB tuttu. Gerçek büyümeyi yukarıdaki `du` komutuyla izleyebilirsiniz. Yerel kurulum paketini de sunucuda tutarsanız modelin ikinci kopyası 2,32 GiB daha kullanır.
+Yerel model 2,32 GiB tutar. Konteyner motoru açılmış imaj katmanlarını ayrıca saklar. SQLite veritabanı yeni haberler, çeviriler ve paket kataloğunun geçmişiyle büyür. Panel, depo dizinlerini işlerken geçici dosyaları aynı veri birimine yazar. Her aylık arşiv kopyası saklanır. Disk kullanımını yukarıdaki `du` komutuyla izleyebilir ve eski kopyaları ikinci diske taşıyabilirsiniz. Modeli içeren çevrimdışı kurulum dosyalarını sunucuda tutmak ayrıca 2,32 GiB yer gerektirir.
 
 Güncellemede önce imaj ve model doğrulanır. Panel kısa süre durdurulur, SQLite’ın tutarlı kopyası alınır ve yeni sürüm başlatılır. Sağlık kontrolü başarısızsa önceki imajla ilişkili veritabanı geri yüklenir. Başarılı bir geçişi daha sonra elle geri aldığınızda veriler önceki geçiş anına döner.
 

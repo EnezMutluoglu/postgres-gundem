@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Sürüm geçiş raporu · Postgres Gündem</title>
+    <link rel="icon" href="/static/elephant.png" />
+    <link rel="stylesheet" href="/static/app.css" />
+    <link rel="stylesheet" href="/static/workbench.css" />
+    <script type="module" src="/static/upgrade-ui.mjs"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="shell mast-inner">
+        <a class="brand" href="/"
+          ><img src="/static/elephant.png" alt="" width="37" height="38" /><span
+            >Postgres<span class="brand-light">Gündem</span></span
+          ></a
+        >
+        <nav aria-label="Ana menü">
+          <a href="/">Bülten</a><a href="/profiller">Profiller</a
+          ><a href="/katalog">Eklenti kataloğu</a
+          ><a href="/gecis" class="active" aria-current="page">Geçiş raporu</a>
+        </nav>
+      </div>
+    </header>
+    <main class="shell tools-main">
+      <div class="page-heading">
+        <h1>Sürüm geçiş raporu<span>.</span></h1>
+      </div>
+
+      <section class="card tool-panel">
+        <form id="upgrade-form">
+          <div class="tool-grid">
+            <label
+              >Başlangıç sürümü
+              <input
+                id="upgrade-from"
+                list="versions"
+                pattern="[0-9]{2}([.][0-9]+)?"
+                placeholder="Örn. 16.12"
+                required
+            /></label>
+            <label
+              >Hedef sürüm
+              <input
+                id="upgrade-to"
+                list="versions"
+                pattern="[0-9]{2}([.][0-9]+)?"
+                placeholder="Örn. 16.16 veya 19"
+                required
+            /></label>
+          </div>
+          <datalist id="versions"></datalist>
+          <div class="tool-actions">
+            <button class="tool-primary">Raporu göster</button
+            ><a href="/bakim">Bakım sürümü arşivi</a>
+          </div>
+        </form>
+        <p class="tool-status" id="upgrade-state" role="status"></p>
+        <div id="upgrade-report"></div>
+      </section>
+    </main>
+  </body>
+</html>

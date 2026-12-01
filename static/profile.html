@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Kurulum profilleri · Postgres Gündem</title>
+    <link rel="icon" href="/static/elephant.png" />
+    <link rel="stylesheet" href="/static/app.css" />
+    <link rel="stylesheet" href="/static/workbench.css" />
+    <script type="module" src="/static/profiles.mjs"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="shell mast-inner">
+        <a class="brand" href="/"
+          ><img src="/static/elephant.png" alt="" width="37" height="38" /><span
+            >Postgres<span class="brand-light">Gündem</span></span
+          ></a
+        >
+        <nav aria-label="Ana menü">
+          <a href="/">Bülten</a
+          ><a href="/profiller" class="active" aria-current="page">Profiller</a
+          ><a href="/katalog">Eklenti kataloğu</a
+          ><a href="/gecis">Geçiş raporu</a>
+        </nav>
+      </div>
+    </header>
+    <main class="shell tools-main">
+      <div class="page-heading">
+        <h1>Kurulum profilleri<span>.</span></h1>
+      </div>
+
+      <section class="card tool-panel">
+        <div class="tool-actions">
+          <label
+            >Bu cihazdaki profil
+            <select id="edit-profile"></select></label
+          ><button type="button" class="tool-secondary" id="new-profile">
+            Yeni profil
+          </button>
+        </div>
+        <form id="profile-form">
+          <div class="tool-grid">
+            <label
+              >Profil adı
+              <input
+                id="profile-name"
+                maxlength="70"
+                required
+                placeholder="Örn. Üretim"
+            /></label>
+            <label
+              >Kurulu PostgreSQL sürümü
+              <input
+                id="profile-pg"
+                required
+                pattern="[0-9]{2}([.][0-9]+)?"
+                placeholder="Örn. 16.12"
+                maxlength="12"
+            /></label>
+            <label
+              >Dağıtım
+              <select id="profile-distro"></select
+            ></label>
+            <label
+              >İşletim sistemi sürümü
+              <input
+                list="os-releases"
+                id="profile-release"
+                required
+                pattern="[0-9]+([.][0-9]+)?"
+                maxlength="8"
+                placeholder="Örn. 12" /><datalist id="os-releases"></datalist
+            ></label>
+            <label
+              >Mimari
+              <select id="profile-arch"></select
+            ></label>
+            <label
+              >Paket deposu
+              <select id="profile-repo"></select
+            ></label>
+            <label id="stream-field" hidden
+              >RPM modül akışı
+              <input
+                id="profile-stream"
+                maxlength="60"
+                placeholder="Örn. postgresql:16"
+            /></label>
+          </div>
+          <h2>Paket ve eklenti envanteri</h2>
+          <p class="tool-status">
+            Profil bu tarayıcıda saklanır. Dosyalar burada okunur. Her kurulum
+            ve depo için ayrı profil kullanabilirsin.
+          </p>
+          <div class="tool-grid wide">
+            <div>
+              <label
+                >Kurulu paketler
+                <textarea
+                  id="profile-packages"
+                  rows="5"
+                  spellcheck="false"
+                  placeholder="postgresql-16 16.12-1.pgdg12+1"
+                ></textarea></label
+              ><small
+                >Her satıra paket adı ve varsa tam revizyon. İsteğe bağlı üçüncü
+                ve dördüncü sütun kaynak paket adı ve sürümüdür.</small
+              >
+              <label
+                >Paketi listeden ekle
+                <input
+                  id="package-choice"
+                  list="known-packages"
+                  autocomplete="off"
+                  placeholder="Paket adı" /><datalist
+                  id="known-packages"
+                ></datalist
+              ></label>
+              <button type="button" class="tool-secondary" id="add-package">
+                Paketi ekle
+              </button>
+              <label
+                >Dosyadan paketleri ekle
+                <input
+                  type="file"
+                  id="package-file"
+                  accept=".tsv,.txt,text/plain,text/tab-separated-values"
+              /></label>
+            </div>
+            <div>
+              <label
+                >Kurulu eklentiler
+                <textarea
+                  id="profile-extensions"
+                  rows="5"
+                  spellcheck="false"
+                  placeholder="postgis 3.7.0"
+                ></textarea></label
+              ><small
+                >Her satıra eklenti adı ve varsa sürümü. Özel eklentileri de
+                girebilirsin.</small
+              >
+              <label
+                >Katalogdan eklenti ekle
+                <input
+                  id="extension-choice"
+                  list="known-extensions"
+                  autocomplete="off"
+                  placeholder="Eklenti adı" /><datalist
+                  id="known-extensions"
+                ></datalist
+              ></label>
+              <button type="button" class="tool-secondary" id="add-extension">
+                Eklentiyi ekle
+              </button>
+              <label
+                >Dosyadan eklentileri ekle
+                <input
+                  type="file"
+                  id="extension-file"
+                  accept=".tsv,.txt,text/plain,text/tab-separated-values"
+              /></label>
+            </div>
+          </div>
+          <details>
+            <summary>Envanter dosyalarını nasıl hazırlarım?</summary>
+            <p>
+              Debian veya Ubuntu üzerinde ilgili mimariye kurulu paketleri
+              listelemek için aşağıdaki komutu çalıştır.
+            </p>
+            <pre>
+dpkg-query -W -f='&#36;{db:Status-Abbrev}\t&#36;{Package}\t&#36;{Version}\t&#36;{source:Package}\t&#36;{source:Version}\t&#36;{Architecture}\n' | awk -F '\t' -v a="$(dpkg --print-architecture)" '$1 ~ /^ii/ &amp;&amp; ($6==a || $6=="all") {print $2 "\t" $3 "\t" $4 "\t" $5}' &gt; paketler.tsv</pre
+            >
+            <p>
+              RHEL, Rocky Linux, AlmaLinux veya Fedora üzerinde kurulu RPM
+              paketlerini listelemek için:
+            </p>
+            <pre>
+rpm -qa --qf '%{NAME}\t%{EPOCHNUM}:%{VERSION}-%{RELEASE}\t%{ARCH}\n' | awk -F '\t' -v a="$(uname -m)" '$3==a || $3=="noarch" {print $1 "\t" $2}' &gt; paketler.tsv</pre
+            >
+            <p>
+              Aynı makinede birden fazla depo kullanıyorsan paket dosyasında
+              yalnızca bu profilin deposundan kurduğun paketleri bırak.
+            </p>
+            <p>
+              İlgili PostgreSQL veritabanına bağlı bir oturumdan eklentileri
+              dışa aktar. Birden fazla veritabanında farklı eklenti sürümleri
+              varsa bunları ayrı profillere kaydet.
+            </p>
+            <pre>
+psql -X -A -t -F "$(printf '\t')" -c 'SELECT extname, extversion FROM pg_extension ORDER BY extname' &gt; eklentiler.tsv</pre
+            >
+          </details>
+          <p class="tool-status" id="inventory-state" role="status"></p>
+          <div class="tool-actions">
+            <button class="tool-primary" type="submit">Profili kaydet</button
+            ><button class="tool-secondary" id="remove-profile" type="button">
+              Profili sil</button
+            ><a href="/#bana-ozel">Beni etkileyenleri aç</a>
+          </div>
+        </form>
+      </section>
+    </main>
+  </body>
+</html>

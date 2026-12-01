@@ -1,3 +1,5 @@
-CommitFest kaydının tarihi eksik olduğunda bülten açılır ve resmî çeviri kuyruğu çalışmaya devam eder. Panel, bağlantı kesintisini alınmış bir yanıtın görüntülenmesindeki hatadan ayırır.
+Kurulum profilleri tarayıcıda saklanır. PostgreSQL sürümünü, dağıtımı, depoyu, mimariyi ve eklentileri elle girin veya yerel paket listenizi içe aktarın. Beni etkileyenler kartından ortamınızı ilgilendiren duyuruları ve paketlerin doğrulama durumunu okuyabilirsiniz.
 
-PostgreSQL bakım notlarının Türkçe karşılıkları gözden geçirildi. SQL işleçleri, sürüm numaraları, Türkçe olumsuzluk ekleri ve dış basın metinlerindeki teknik terimler için çeviri denetimleri güncellendi. Hatalı metinler güncellemede yeniden sıraya alınır. Ayarlar bölümünde kalan hatalar kaynağa ve nedene göre izlenebilir.
+Eklenti kataloğu proje uyumluluğunu ve dağıtıma ait paket kanıtını ayrı gösterir. Kaynaklar kesildiğinde son doğrulama zamanı görünür. Yeni yedek adresler yönetici onayına sunulur. Bakım takvimi, sürümler arası geçiş raporu ve okunan güvenlik duyurularındaki önemli değişiklikler ana sayfadan açılabilir.
+
+Ayarlar bölümünde sorunlu Türkçe çevirileri inceleyebilir, teknik farklara gerekçe yazarak bir düzeltmeyi onaylayabilirsiniz. Güncelleme mevcut yerel modeli ve haber arşivini kullanır.

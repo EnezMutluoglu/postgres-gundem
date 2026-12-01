@@ -195,3 +195,5 @@ def register(web, data, model, database, pending_count):
         except OSError:
             return jsonify(error="Güncelleme hizmetine ulaşılamadı."), 503
         return jsonify(ok=True), 202
+
+    return verify

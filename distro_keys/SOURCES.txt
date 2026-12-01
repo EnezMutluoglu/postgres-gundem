@@ -1,0 +1,15 @@
+Release keys used to authenticate public package metadata.
+Each line lists the bundled keyring, SHA-256 and publisher key endpoints.
+alma-10.gpg 38d4e329c471abf3092c1e9825092d55549fde14304e99b7690f47ef59c0d940 https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-10
+alma-8.gpg 93e9f61c8a63146e77ec657c9a262237a85cf5c35979630c07e514ffb02d24ad https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-8
+alma-9.gpg 6c88866a2bb070efc1fa0c6a289c20f7d2080f61c43c34ed10942a496dd8875b https://repo.almalinux.org/almalinux/RPM-GPG-KEY-AlmaLinux-9
+pgdg-amd64.gpg 0f206e45758cfc3d926aab50fd1d4f2f13571a26dc1393097c8db91fec0ef3bd https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-RHEL
+pgdg-apt.gpg 8ca1b2fb3a2533cc44b87ee146a03858f6e8ea31c1f165dfd38dc270c04ada0f https://www.postgresql.org/media/keys/ACCC4CF8.asc
+pgdg-arm64.gpg 13a5cf2d9420b109c49a17059942cd9cebccb5efd0646ccaa95d8d41b58f3c5c https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-AARCH64-RHEL
+pgdg-fedora.gpg 0f206e45758cfc3d926aab50fd1d4f2f13571a26dc1393097c8db91fec0ef3bd https://download.postgresql.org/pub/repos/yum/keys/PGDG-RPM-GPG-KEY-Fedora
+rocky-10.gpg 1f09530c1d1fdcbe03279b565e9b7ff1ec4d6fccd663ac2710d0b2f0119dbb7e https://dl.rockylinux.org/pub/rocky/RPM-GPG-KEY-Rocky-10
+rocky-8.gpg 8de041d83a4a0541cb6d60fb0edb913b9a323f9c5b69f93608c064ea558b373d https://dl.rockylinux.org/pub/rocky/RPM-GPG-KEY-Rocky-8
+rocky-9.gpg a6900f08acd2560899da58b72048c32c2c780009367a2f89db7722d8a15e292a https://dl.rockylinux.org/pub/rocky/RPM-GPG-KEY-Rocky-9
+ubuntu.gpg 80a36b0a6de2f69f49d2df75ef473ccde121e9e190b9ea01d20a4f63778d5c31 https://archive.ubuntu.com/ubuntu/project/ubuntu-archive-keyring.gpg
+redhat-csaf.gpg 3746a46ecc1284daf4dfdd3c1bea01499354e872add31b734ef4d373bbebbc91 https://security.access.redhat.com/data/97f5eac4.txt https://security.access.redhat.com/data/csaf/v2/provider-metadata.json
+debian.gpg 02bf491ef4a5a73360cc9452d400dca32b742d650f82fb49d26297667f8cdd35 https://ftp-master.debian.org/keys/archive-key-11-security.asc https://ftp-master.debian.org/keys/archive-key-12.asc https://ftp-master.debian.org/keys/archive-key-12-security.asc https://ftp-master.debian.org/keys/release-12.asc https://ftp-master.debian.org/keys/archive-key-13.asc https://ftp-master.debian.org/keys/archive-key-13-security.asc https://ftp-master.debian.org/keys/release-13.asc
