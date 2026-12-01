@@ -14,7 +14,7 @@ PostgreSQL’in güvenlik duyurularını, etkilenen ve düzeltilen sürümleri, 
 
 **Yönetici ayarları** üzerinden hatalı çevirinin özgün metnini ve varsa model önerisini inceleyebilirsin. Teknik denetim uyarısı kalan bir metni onaylamak için gerekçeni gir. Onaylanan Türkçe aynı kaynak dilinde aynı metne uygulanır. Ayarlar → Katalog kaynakları ve yedekler bölümünde otomatik onayları, yayıncı kayıtlarını ve doğrulama nedenini görebilir, gerektiğinde onayı geri alabilirsin. Reddettiğin bir adres sonraki keşifte de reddedilmiş kalır. Paket ve haber denetimleri arka planda çalışır. Panel yazılımının yeni sürümü için **Şimdi denetle** kullanılır.
 
-**Günlük kaynak keşfi** resmî ayna listelerini ve PGXN’in eklenti ve dağıtım dizinlerini her 24 saatte bir kontrol eder. Güncellemeden önce birikmiş adaylar da sırayla işlenir. APT aynalarında yayıncı imzası, dağıtım kanalı ve mimari denetlenir. RPM aynalarında resmî metalink özeti veya imzalı depo kaydı ile yayıncının aynı depoya ait özeti doğrulanır. PGXN proje haberleri için eklentinin kayıtlı dağıtımı, bildirdiği GitHub deposu ve yayımlanmış kararlı sürüm eşleştirilir. Birincil kaynağa erişilemediğinde doğrulanmış yedek kullanılır. Yeterli kanıt toplanamayan aday bekler. Kanıt geçici bir ağ hatası yüzünden yenilenemezse bir saat sonra yeniden denenir. Otomatik onay yalnız son başarılı kanıtın üzerinden yedi gün geçene kadar korunur. İmza veya kaynak kimliği uyuşmazsa onay geri çekilir. Keşif için ek model indirilmez.
+**Günlük kaynak keşfi** resmî ayna listelerini ve PGXN’in eklenti ve dağıtım dizinlerini her 24 saatte bir kontrol eder. Güncellemeden önce birikmiş adaylar da sırayla işlenir. APT aynalarında yayıncı imzası, dağıtım kanalı ve mimari denetlenir. RPM aynalarında resmî metalink özeti veya imzalı depo kaydı ile yayıncının aynı depoya ait özeti doğrulanır. PGXN proje haberleri için eklentinin kayıtlı dağıtımı, yayıncının bildirdiği depo ve GitHub’ın kararlı sürüm sayfası eşleştirilir. Proje sürümleri GitHub REST kotasını kullanmadan okunur. Proje GitHub’da kararlı sürüm yayımlamamışsa yönetici ekranında bu durum gösterilir. PGXN’de yayımlanan eklenti sürümü katalogda ayrıca görünür. Birincil kaynağa erişilemediğinde doğrulanmış yedek kullanılır. Yeterli kanıt toplanamayan aday bekler. Kanıt geçici bir ağ hatası yüzünden yenilenemezse bir saat sonra yeniden denenir. Otomatik onay yalnız son başarılı kanıtın üzerinden yedi gün geçene kadar korunur. İmza veya kaynak kimliği uyuşmazsa onay geri çekilir. Keşif için ek model indirilmez.
 
 **Bakım sürümü arşivi** PostgreSQL 15 ve sonraki ana sürümlerin yayımlanmış bakım notlarını ilk kurulumda ve eski panelden geçişte toplar. **Sürüm sürüm bakım notlarını oku** bağlantısında ana sürümü ve bakım sürümünü seçin. Her sürüm sayfasında geçiş talimatları, düzeltilen sorunlar ve resmî belge bağlantısı bulunur. Yerel çeviriler hazır oldukça özgün paragrafların yanında saklanır. Panel eksik sayfaları sonraki taramalarda tamamlar. Arşivdeki sürüm belgelerini de haftalık olarak sırayla yeniden okur ve değişen metinleri kaydeder.
 
@@ -38,22 +38,22 @@ Varsayılan çevirmen TranslateGemma 4B Q4_K_M, 40 DBA cümlesinin 38'inde tekni
 
 Linux ARM64 veya x86-64, Docker Engine ve Compose v2 gerekir. Kurucu sunucudaki Bash, Python 3.9+, OpenSSL 3, curl ve tar araçlarını kullanır. Model sunucunun işlemcisiyle çalışır. Ağırlıkları bellek eşleme ile açar ve bir seferde bir metin çevirir. Model ve SQLite yeni sürümlerde de aynı sunucu klasörlerinde kalır.
 
-**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.4.1 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
+**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.4.2 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.2/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
 ```
 
 Kurucu aynı Docker sunucusunda çalışan tek bir `cloudflare/cloudflared` bağlayıcısını otomatik seçer ve tünelin ağından paneli sınar. Birden fazla bağlayıcınız veya özel imajınız varsa `CLOUDFLARED_CONTAINER=konteyner-adı bash /root/postgres-gundem-kur.sh` kullanın. Mevcut Cloudflare rotasında **Type** değerini `HTTP`, **URL** değerini `postgres-gundem:8080` yapın. Bağlayıcı Compose ile yeniden oluşturuluyorsa aşağıdaki [Cloudflare Tunnel](#cloudflare-tunnel) ağ ayarını da uygulayın.
 
-Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.4.1 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.4.1)
+Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.4.2 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.4.2)
 
 ```bash
 set -e
 cd /root
 mkdir -p postgres-gundem-kurulum
 cd postgres-gundem-kurulum
-url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.1
+url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.2
 curl -fLO "$url/kurulum.tar.gz"
 curl -fLO "$url/kurulum.tar.gz.sha256"
 sha256sum -c kurulum.tar.gz.sha256
@@ -65,10 +65,10 @@ bash install.sh docker
 
 Modeli başka makinede indirdiyseniz `bash get-model.sh /root/model.gguf` kullanın. Betik özeti denetler. Kurucu yönetici parolasını terminalde iki kez sorar. Panelin, veritabanının ve modelin sağlık kontrollerini bekler. GHCR erişimi kısıtlandığında kurucu aynı imajın GitHub Release içindeki imzalı bildirimle doğrulanan kopyasını kullanır. Sunucuda model eğitimi veya derleme yapılmaz.
 
-Mevcut Hetzner Docker kurulumunda **HTTP 403 / rate limit exceeded** hatası alıyorsanız root oturumunda aşağıdaki komutu bir kez çalıştırın. Betik sürüme sabitlenmiş paketi indirir, özetini doğrular ve yalnızca güncelleyici konteynerini yeniden başlatır. Bu sırada panel ve yerel model çalışmaya devam eder.
+Eski Hetzner Docker kurulumunda **Şimdi denetle** işlemi **HTTP 403 / rate limit exceeded** hatası veriyorsa root oturumunda aşağıdaki komutu bir kez çalıştırın. Betik sürüme sabitlenmiş paketi indirir, özetini doğrular ve yalnızca güncelleyici konteynerini yeniden başlatır. Bu sırada panel ve yerel model çalışmaya devam eder.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.4.2/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
 ```
 
 Ardından **Ayarlar → Şimdi denetle → Güncelle** adımlarını izleyin. Sonraki sürümleri de panelden denetleyebilirsiniz. Sürüm denetimi GitHub’ın herkese açık sürüm dosyalarını kullanır ve GitHub erişim anahtarı gerektirmez.

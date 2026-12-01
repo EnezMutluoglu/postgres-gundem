@@ -160,7 +160,7 @@ function extensionCard(x) {
       if (s.url) {
         const p = node("p");
         p.append(
-          link(s.url, "Proje veya katalog kaydı"),
+          link(s.url, s.project_version ? "GitHub proje sürümü · " + s.project_version : "Proje veya katalog kaydı"),
           " · ",
           dateText(s.checked),
         );

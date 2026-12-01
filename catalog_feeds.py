@@ -15,6 +15,8 @@ import distro_io
 
 DAY = 86400
 WEEK = 7 * DAY
+NO_STABLE_RELEASE = "github:no-stable-release"
+PROJECT_MISMATCH = "github:publisher-mismatch"
 PG = "https://www.postgresql.org"
 MASTER = "https://master.pgxn.org"
 API = "https://api.pgxn.org"
@@ -150,14 +152,19 @@ def core_identity(url, body, previous_title, endpoint=None):
     )
 
 
-def read(url):
+def read_page(url):
     if not public_url(url):
         raise ValueError("Kaynak HTTPS adresi geçersiz")
     with distro_io.request(url, timeout=18) as response:
+        final_url = response.geturl()
         body = response.read(8_000_001)
     if len(body) > 8_000_000:
         raise ValueError("Kaynak boyut sınırı aşıldı")
-    return body
+    return final_url, body
+
+
+def read(url):
+    return read_page(url)[1]
 
 
 def source(key, label, url, kind, *, interval=WEEK, **args):
@@ -260,12 +267,7 @@ def pgxn_records(meta, spec, url):
         raise ValueError("PGXN dağıtım adı doğrulanamadı")
     if not meta.get("version"):
         raise ValueError("PGXN dağıtım sürümü okunamadı")
-    resources = meta.get("resources") or {}
-    homepage = resources.get("homepage", "")
-    repo = resources.get("repository", {})
-    repo_web = repo.get("web") if isinstance(repo, dict) else None
-    repo_url = github_repository(repo.get("url")) if isinstance(repo, dict) else None
-    upstream = [u for u in (homepage, repo_web, repo_url) if public_url(u)]
+    upstream = declared_project_repos(meta)
     requires = (meta.get("prereqs") or {}).get("runtime", {}).get("requires", {})
     compatibility = []
     for name, rule in requires.items():
@@ -294,7 +296,7 @@ def pgxn_records(meta, spec, url):
                 ),
                 compatibility=compatibility,
                 dependencies=dependencies,
-                upstream=list(dict.fromkeys(upstream)),
+                upstream=upstream,
                 source_url=url,
                 extension_kind="pgxn",
             )
@@ -403,21 +405,80 @@ def postgis(body, url):
     raise ValueError("PostGIS sürüm duyurusu okunamadı")
 
 
-def project_record(data, spec, url):
+def project_release_url(url):
+    # Existing databases also contain GitHub REST addresses for these same releases.
+    match = re.fullmatch(
+        r"https://(?:api\.github\.com/repos|github\.com)/([A-Za-z0-9-]+/[A-Za-z0-9_.-]+)/releases/latest",
+        url,
+    )
+    if match and match[1].split("/")[1] not in (".", ".."):
+        return f"https://github.com/{match[1]}/releases/latest"
+    return None
+
+
+def latest_project_release(latest):
+    """Only GitHub's latest stable release redirect can establish the release tag."""
+    final, body = read_page(latest)
+    doc = BeautifulSoup(body.decode(), "html.parser")
+    base = latest.removesuffix("/latest")
+    repo = urlsplit(base).path[1:].removesuffix("/releases")
+    identity = doc.select_one('head meta[name="octolytics-dimension-repository_nwo"]')
+    permalink = doc.select_one('head meta[property="og:url"]')
     if (
-        data.get("draft")
-        or data.get("prerelease")
-        or not data.get("published_at")
-        or not data.get("tag_name")
+        not identity
+        or not permalink
+        or not doc.select_one('head meta[name="selected-link"][value="repo_releases"]')
     ):
-        raise ValueError("Yayımlanmış proje sürümü bulunamadı")
-    release = data.get("html_url")
-    path = urlsplit(url).path.split("/")
-    if not public_url(release) or not release.lower().startswith(
-        f"https://github.com/{path[2]}/{path[3]}/releases/tag/".lower()
+        raise OSError("GitHub sürüm sayfası okunamadı")
+    if (
+        identity.get("content", "").casefold() != repo.casefold()
+        or urljoin(latest, permalink.get("content", "")) != final
     ):
-        raise ValueError("Proje ve sürüm adresi eşleşmedi")
-    body = data.get("body") or ""
+        raise ValueError("GitHub sürüm sayfasının proje kimliği doğrulanamadı")
+    if final.casefold() == base.casefold():
+        # Confirm a rendered release list, not an outage or text in user-authored notes.
+        listing = doc.select_one('main section[aria-label="Releases results"]')
+        if listing:
+            empty = listing.select_one(".blankslate h2")
+            if (
+                empty
+                and not empty.find_parent(class_="markdown-body")
+                and empty.get_text(strip=True).replace("’", "'")
+                == "There aren't any releases here"
+            ):
+                return None
+            for label in listing.select(".Label"):
+                if (
+                    label.get_text(strip=True) == "Pre-release"
+                    and not label.find_parent(class_="markdown-body")
+                ):
+                    return None
+        raise OSError("GitHub sürüm listesi okunamadı")
+    path = urlsplit(final)
+    prefix = base + "/tag/"
+    tag = unquote(final[len(prefix) :])
+    if (
+        final[: len(prefix)].casefold() != prefix.casefold()
+        or not tag
+        or path.query
+        or path.fragment
+        or any(part in ("", ".", "..") for part in tag.split("/"))
+        or "\\" in tag
+        or not tag.isprintable()
+    ):
+        raise ValueError("GitHub kararlı sürümünün proje kimliği doğrulanamadı")
+    heading = doc.select_one("main h1")
+    if not heading or not any(
+        a.get_text(strip=True) == "Latest"
+        and urljoin(final, a["href"]).casefold() == latest.casefold()
+        for a in heading.parent.select("a[href]")
+    ):
+        raise OSError("GitHub kararlı sürüm işareti doğrulanamadı")
+    notes = doc.select_one('main [data-test-selector="body-content"].markdown-body')
+    return final, tag, notes.get_text("\n", strip=True) if notes else ""
+
+
+def project_record(name, release, tag, body):
     match = re.search(
         r"(?im)^\s*(?:[-*]\s*)?(?:supports?|compatible with|tested (?:with|on))\s+PostgreSQL\s+"
         r"(\d+)\s*(?:[-–]|through|to)\s*(\d+)\b",
@@ -438,8 +499,8 @@ def project_record(data, spec, url):
     # A project tag denotes a release of the project; it may bundle several extension versions.
     return [
         {
-            "name": spec["name"],
-            "project_version": str(data["tag_name"]),
+            "name": name,
+            "project_version": tag,
             "version": "",
             "source_url": release,
             "compatibility": evidence,
@@ -534,6 +595,21 @@ def collect(spec, url, previous=None):
             "pgxn-sha256:" + digest if url in (MASTER + path, API + path) else digest
         )
         return token, None if token == previous else pgxn_rows(spec, source, data)
+    if key.startswith("project:"):
+        latest = project_release_url(url)
+        if not latest:
+            raise ValueError("GitHub proje sürümü adresi doğrulanamadı")
+        rows = []
+        token = NO_STABLE_RELEASE
+        try:
+            verify_project_publisher(spec["name"], latest)
+        except ProjectMismatch:
+            token = PROJECT_MISMATCH
+        else:
+            if release := latest_project_release(latest):
+                rows = project_record(spec["name"], *release)
+                token = hashlib.sha256(json.dumps(rows).encode()).hexdigest()
+        return token, None if token == previous else rows
     body = read(url)
     token = hashlib.sha256(body).hexdigest()
     if token == previous:
@@ -563,8 +639,6 @@ def collect(spec, url, previous=None):
             raise ValueError("PostgreSQL ana sürüm bilgileri eksik")
     elif key == "postgis":
         rows = postgis(body, url)
-    elif key.startswith("project:"):
-        rows = project_record(json.loads(body), spec, url)
     elif key.startswith("controls:"):
         tree = json.loads(body)
         if tree.get("truncated"):
@@ -641,6 +715,58 @@ def github_repository(value):
     return None
 
 
+def declared_project_repos(meta):
+    repository = (meta.get("resources") or {}).get("repository")
+    if not isinstance(repository, dict):
+        return []
+    return list(
+        dict.fromkeys(
+            url
+            for field in ("web", "url")
+            if (url := github_repository(repository.get(field)))
+        )
+    )
+
+
+class ProjectMismatch(ValueError):
+    """The publisher identifies a different project; any existing facts must be retired."""
+
+
+def verify_project_publisher(name, latest, *, proof_dist=None):
+    if not ID.fullmatch(name):
+        raise ValueError("PGXN eklenti adı doğrulanamadı")
+    owner = json.loads(read(f"{API}/extension/{name.lower()}.json"))
+    channels = ("stable",) if proof_dist is not None else ("stable", "testing", "unstable")
+    channel = next((value for value in channels if owner.get(value)), "stable")
+    dist = (owner.get(channel) or {}).get("dist") or ""
+    if owner.get("extension", "").casefold() != name.casefold() or not ID.fullmatch(
+        dist
+    ):
+        raise ValueError("Eklentinin PGXN dağıtım sahipliği doğrulanamadı")
+    if proof_dist is not None and dist.casefold() != proof_dist.casefold():
+        raise ProjectMismatch("Eklentinin PGXN dağıtım sahipliği doğrulanamadı")
+    meta = json.loads(read(f"{API}/dist/{dist.lower()}.json"))
+    members = {k.casefold(): v for k, v in (meta.get("provides") or {}).items()}
+    if (
+        meta.get("name", "").casefold() != dist.casefold()
+        or meta.get("release_status") != channel
+        or not meta.get("version")
+        or not members
+    ):
+        raise ValueError("PGXN dağıtım kaydı doğrulanamadı")
+    if name.casefold() not in members:
+        raise ProjectMismatch("PGXN dağıtımı bu eklentiyi içermiyor")
+    if not isinstance(members[name.casefold()], dict):
+        raise ValueError("PGXN eklenti kaydı okunamadı")
+    declared = declared_project_repos(meta)
+    if not declared:
+        raise ValueError("PGXN yayıncısının GitHub deposu doğrulanamadı")
+    if latest.removesuffix("/releases/latest").lower() not in declared:
+        raise ProjectMismatch(
+            "GitHub deposu PGXN yayıncısının bildirdiği depoyla uyuşmuyor"
+        )
+
+
 def verify_core_document(spec, url, evidence):
     primary = spec["url"]
     if (
@@ -695,63 +821,20 @@ def verify_candidate(spec, url, evidence, cache=None):
     )
     if not proof or not ID.fullmatch(proof[1]):
         raise ValueError("PGXN dağıtım kaydı doğrulanamadı")
-    owner = json.loads(read(f"{API}/extension/{name.lower()}.json"))
-    stable = owner.get("stable") or {}
-    dist = stable.get("dist") or ""
-    if (
-        owner.get("extension", "").casefold() != name.casefold()
-        or not ID.fullmatch(dist)
-        or dist.casefold() != proof[1].casefold()
-    ):
-        raise ValueError("Eklentinin PGXN dağıtım sahipliği doğrulanamadı")
-    meta = json.loads(read(f"{API}/dist/{dist.lower()}.json"))
-    members = {k.casefold(): v for k, v in (meta.get("provides") or {}).items()}
-    if (
-        meta.get("name", "").casefold() != dist.casefold()
-        or meta.get("release_status") != "stable"
-        or not meta.get("version")
-        or not isinstance(members.get(name.casefold()), dict)
-    ):
-        raise ValueError("PGXN kararlı dağıtımı bu eklentiyi doğrulamıyor")
-    release_api = re.fullmatch(
-        r"https://api\.github\.com/repos/([A-Za-z0-9-]+)/([A-Za-z0-9_.-]+)/releases/latest",
-        url,
-    )
-    if not release_api or release_api[2] in (".", ".."):
+    latest = project_release_url(url)
+    if not latest:
         raise ValueError("GitHub proje sürümü adresi doğrulanamadı")
-    repository = (meta.get("resources") or {}).get("repository")
-    github = f"https://github.com/{release_api[1]}/{release_api[2]}".lower()
-    declared = {
-        github_repository(repository.get(field))
-        for field in ("web", "url")
-        if isinstance(repository, dict)
-    }
-    if github not in declared:
-        raise ValueError("GitHub deposu PGXN yayıncısının bildirdiği depoyla uyuşmuyor")
+    verify_project_publisher(name, latest, proof_dist=proof[1])
     # Keep only small successful release identities; several SQL extensions often share a repository.
     known = (cache or {}).get("pgxn-project-releases", {})
-    if url not in known:
-        release = json.loads(read(url))
-        project_record(release, {"name": name}, url)
-        api_prefix = url.removesuffix("latest")
-        tag_path = f"/{release_api[1]}/{release_api[2]}/releases/tag/"
-        html = urlsplit(release["html_url"])
-        actual_path = unquote(html.path)
-        if (
-            release.get("draft") is not False
-            or release.get("prerelease") is not False
-            or type(release.get("id")) is not int
-            or release.get("url", "").casefold()
-            != (api_prefix + str(release["id"])).casefold()
-            or actual_path[: len(tag_path)].casefold() != tag_path.casefold()
-            or actual_path[len(tag_path) :] != release["tag_name"]
-            or html.query
-            or html.fragment
-        ):
-            raise ValueError("GitHub kararlı sürümünün proje kimliği doğrulanamadı")
+    if latest not in known:
+        if latest_project_release(latest) is None:
+            raise ValueError(
+                "Bu GitHub projesinde henüz yayımlanmış kararlı sürüm yok."
+            )
         if cache is not None:
             known = cache.setdefault("pgxn-project-releases", {})
             if len(known) >= 128:
                 known.pop(next(iter(known)))
-            known[url] = True
+            known[latest] = True
     return "PGXN eklenti sahipliği, yayıncının bildirdiği depo ve GitHub kararlı sürümü doğrulandı."

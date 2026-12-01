@@ -55,6 +55,50 @@ class CatalogTests(unittest.TestCase):
             catalog.add_source(c, spec)
         return spec
 
+    def test_project_release_status_is_distinct_from_pgxn_version_and_history(self):
+        pgxn = self.add("pgxn:test")
+        project = self.add("project:test:24")
+        catalog.publish(
+            self.db,
+            pgxn,
+            pgxn["url"],
+            None,
+            1,
+            "pgxn",
+            [{"name": "test", "version": "1.0", "extension_kind": "pgxn"}],
+        )
+        record = {
+            "name": "test",
+            "project_version": "v2.0",
+            "extension_kind": "project",
+            "source_url": "https://github.com/demo/test/releases/tag/v2.0",
+        }
+        catalog.publish(self.db, project, project["url"], None, 2, "one", [record])
+        card = self.client.get("/api/catalog?q=test").json["items"][0]
+        self.assertEqual(
+            (card["version"], card["sources"][0]["project_version"]), ("1.0", "v2.0")
+        )
+        previous = "one"
+        for token in (feeds.NO_STABLE_RELEASE, feeds.PROJECT_MISMATCH):
+            catalog.publish(self.db, project, project["url"], previous, 3, token, [])
+            previous = token
+            sources = self.client.get("/api/admin/catalog/sources").json["sources"]
+            source = next(s for s in sources if s["key"] == project["key"])
+            self.assertEqual(
+                source["no_stable_release"], token == feeds.NO_STABLE_RELEASE
+            )
+            self.assertEqual(bool(source["error"]), token == feeds.PROJECT_MISMATCH)
+            card = self.client.get("/api/catalog?q=test").json["items"][0]
+            self.assertEqual(card["version"], "1.0")
+            self.assertFalse(any(s.get("project_version") for s in card["sources"]))
+        with self.db() as con:
+            self.assertEqual(
+                con.execute(
+                    "SELECT count(*) FROM catalog_facts WHERE key=?", (project["key"],)
+                ).fetchone()[0],
+                1,
+            )
+
     def test_directory_discovery_metadata_and_local_memory(self):
         directory = b'<a href="abc.json">abc</a><a href="../wrong.json">..</a><a href="abc/">abc</a>'
         self.assertEqual(feeds.parse_directory(directory), ["abc"])
@@ -93,6 +137,9 @@ class CatalogTests(unittest.TestCase):
         self.assertEqual(card["dependencies"], ["dep 2.0"])
         candidates = self.client.get("/api/admin/catalog/sources").json["candidates"]
         self.assertEqual(len(candidates), 2)
+        self.assertEqual(
+            {r["url"] for r in candidates}, {"https://github.com/demo/abc/releases/latest"}
+        )
         self.auth = False
         self.assertEqual(
             self.client.post(
@@ -246,7 +293,7 @@ class CatalogTests(unittest.TestCase):
                     "SELECT spec FROM catalog_sources WHERE key LIKE 'project:%'"
                 ).fetchone()[0]
             )
-        catalog.publish(self.db, project, url, None, 101, "abc", [{"name": "abc"}])
+        catalog.publish(self.db, project, project["url"], None, 101, "abc", [{"name": "abc"}])
         with (
             patch.object(
                 feeds, "verify_candidate", side_effect=TimeoutError("Zaman aşımı")
@@ -337,6 +384,149 @@ class CatalogTests(unittest.TestCase):
                     )
                 ],
                 [(1, "pending", 0), (2, "approved", 0), (3, "rejected", 0)],
+            )
+
+    def test_legacy_project_release_ids_decisions_and_quota_retries_survive_upgrade(
+        self,
+    ):
+        prefix = "https://api.github.com/repos/Demo/"
+        evidence = "https://api.pgxn.org/dist/abc.json"
+        failed = "HTTP Error 403: rate limit exceeded"
+        with self.db() as con:
+            for name, status in (
+                ("abc", "pending"),
+                ("manual", "approved"),
+                ("veto", "rejected"),
+            ):
+                url = prefix + name + "/releases/latest"
+                cid = con.execute(
+                    """INSERT INTO catalog_candidates(key,url,evidence,status,reason,due)
+                       VALUES(?,?,?,?,?,9999999999)""",
+                    ("project:" + name, url, evidence, status, failed),
+                ).lastrowid
+                if status == "approved":
+                    spec = feeds.source(
+                        "project:manual:" + str(cid),
+                        "manual",
+                        url,
+                        "extension",
+                        name=name,
+                        approval_id=cid,
+                    )
+                    catalog.add_source(con, spec)
+                    con.execute(
+                        "UPDATE catalog_sources SET next_check=9999999999,error=?,active_url=url,token='old' WHERE key=?",
+                        (failed, spec["key"]),
+                    )
+            with patch.object(catalog.distro, "sources", return_value=[]):
+                catalog.setup(con)
+            self.assertEqual(
+                [
+                    tuple(r)
+                    for r in con.execute(
+                        "SELECT status,due FROM catalog_candidates ORDER BY id"
+                    )
+                ],
+                [("pending", -1), ("approved", 9999999999), ("rejected", 9999999999)],
+            )
+            new_url = "https://github.com/demo/manual/releases/latest"
+            row = con.execute(
+                "SELECT url,spec,token,active_url,next_check,error FROM catalog_sources WHERE key=?",
+                (spec["key"],),
+            ).fetchone()
+            self.assertEqual(
+                (row[0], json.loads(row[1])["url"], *row[2:]),
+                (new_url, new_url, "old", None, -1, failed),
+            )
+            catalog.candidate(
+                con,
+                "project:veto",
+                "https://github.com/demo/veto/releases/latest",
+                evidence,
+            )
+            self.assertEqual(
+                con.execute("SELECT count(*) FROM catalog_candidates").fetchone()[0], 3
+            )
+        with (
+            patch.object(
+                feeds, "verify_candidate", return_value="Proje doğrulandı"
+            ) as check,
+            patch.object(catalog.time, "time", return_value=100),
+        ):
+            self.assertTrue(catalog.verify_one(self.db, {}))
+            self.assertEqual(
+                check.call_args.args[1], "https://github.com/demo/abc/releases/latest"
+            )
+            with self.db() as con:
+                catalog.candidate(
+                    con,
+                    "project:later",
+                    "https://github.com/demo/later/releases/latest",
+                    evidence,
+                )
+            self.assertFalse(catalog.verify_one(self.db, {}))
+        with patch.object(feeds, "collect", return_value=("fresh", [])) as collect:
+            self.assertTrue(catalog.refresh_one(self.db, "catalog"))
+            self.assertEqual(collect.call_args.args[1:], (new_url, None))
+        with self.db() as con:
+            self.assertEqual(
+                tuple(
+                    con.execute(
+                        "SELECT active_url,error,token FROM catalog_sources WHERE key=?",
+                        (spec["key"],),
+                    ).fetchone()
+                ),
+                (new_url, None, "fresh"),
+            )
+
+    def test_duplicate_release_spelling_preserves_veto_and_withdraws_duplicate_source(
+        self,
+    ):
+        key = "project:veto"
+        url = "https://github.com/demo/veto/releases/latest"
+        evidence = "https://api.pgxn.org/dist/veto.json"
+        with self.db() as con:
+            blocked = con.execute(
+                "INSERT INTO catalog_candidates(key,url,evidence,status) VALUES(?,?,?,'rejected')",
+                (
+                    key,
+                    "https://api.github.com/repos/Demo/Veto/releases/latest",
+                    evidence,
+                ),
+            ).lastrowid
+            duplicate = con.execute(
+                "INSERT INTO catalog_candidates(key,url,evidence,status) VALUES(?,?,?,'approved')",
+                (key, url, evidence),
+            ).lastrowid
+            source = key + ":" + str(duplicate)
+            spec = feeds.source(
+                source, "veto", url, "extension", name="veto", approval_id=duplicate
+            )
+            catalog.add_source(con, spec)
+        catalog.publish(self.db, spec, url, None, 100, "v1", [{"name": "veto"}])
+        with self.db() as con:
+            for _ in range(2):
+                catalog.migrate_project_releases(con)
+                catalog.candidate(
+                    con, key, "https://github.com/DEMO/Veto/releases/latest", evidence
+                )
+            self.assertEqual(
+                [
+                    tuple(r)
+                    for r in con.execute("SELECT id,url,status FROM catalog_candidates")
+                ],
+                [(blocked, url, "rejected")],
+            )
+            self.assertIsNone(
+                con.execute(
+                    "SELECT key FROM catalog_sources WHERE key=?", (source,)
+                ).fetchone()
+            )
+            self.assertEqual(
+                con.execute(
+                    "SELECT count(*) FROM catalog_facts WHERE key=?", (source,)
+                ).fetchone()[0],
+                1,
             )
 
     def test_missing_approval_and_working_failover(self):

@@ -19,15 +19,8 @@ class FeedTrustTests(unittest.TestCase):
             "provides": {"part": {"version": "4.0"}},
         }
         self.owner = {"extension": "part", "stable": {"dist": "distribution"}}
-        self.release = {
-            "id": 123,
-            "tag_name": "v25",
-            "draft": False,
-            "prerelease": False,
-            "published_at": "2026-01-05T12:00:00Z",
-            "url": "https://api.github.com/repos/Org/package/releases/123",
-            "html_url": "https://github.com/Org/package/releases/tag/v25",
-        }
+        self.latest = "https://github.com/Org/package/releases/latest"
+        self.tag = "https://github.com/Org/package/releases/tag/v25"
         self.spec = feeds.distrib("distribution")
         self.mirror = "https://mirror.example.org/dist/distribution.json"
         self.registry = feeds.MASTER + "/meta/mirrors.json"
@@ -36,7 +29,6 @@ class FeedTrustTests(unittest.TestCase):
         self.data = {
             self.meta_url: self.meta,
             self.owner_url: self.owner,
-            self.url: self.release,
             self.registry: [{"uri": "https://mirror.example.org/"}],
             self.master: {
                 "name": "distribution",
@@ -53,6 +45,26 @@ class FeedTrustTests(unittest.TestCase):
             return json.dumps(self.data[url]).encode()
 
         self.get = self.enterContext(patch.object(feeds, "read", side_effect=get))
+        self.page = self.enterContext(patch.object(feeds, "read_page"))
+        self.page.return_value = self.github_page()
+
+    def github_page(
+        self, *, repo="Org/package", url=None, badge="Latest", listing=None
+    ):
+        url = url or self.tag
+        block = (
+            '<section aria-label="Releases results">' + listing + "</section>"
+            if listing is not None
+            else f'<div><h1>Version 25</h1><a href="/{repo}/releases/latest">{badge}</a></div>'
+            '<div class="markdown-body" data-test-selector="body-content">Supports PostgreSQL 15 through 18</div>'
+        )
+        html = (
+            f'<html><head><meta property="og:url" content="{url}">'
+            f'<meta name="octolytics-dimension-repository_nwo" content="{repo}">'
+            '<meta name="selected-link" value="repo_releases"></head>'
+            f"<body><main>{block}</main></body></html>"
+        )
+        return url, html.encode()
 
     def test_project_uses_registry_owner_current_repo_and_release(self):
         cache = {}
@@ -60,9 +72,7 @@ class FeedTrustTests(unittest.TestCase):
             self.assertIn(
                 "GitHub", feeds.verify_candidate(self.project, self.url, proof, cache)
             )
-        self.assertEqual(
-            [c.args[0] for c in self.get.call_args_list].count(self.url), 1
-        )
+        self.page.assert_called_once_with(self.latest)
         self.meta["resources"] = {"homepage": "https://github.com/org/package"}
         with self.assertRaises(ValueError):
             feeds.verify_candidate(self.project, self.url, self.meta_url, cache)
@@ -78,16 +88,18 @@ class FeedTrustTests(unittest.TestCase):
             feeds.verify_candidate(self.project, self.url, self.meta_url)
 
     def test_identity_failures_never_verify_a_project(self):
-        for field, bad in (
-            ("html_url", "https://github.com/Org/package/releases/tag/other"),
-            ("url", "https://api.github.com/repos/Org/other/releases/123"),
-            ("draft", True),
-            ("prerelease", True),
+        for options in (
+            {"url": "https://github.com/Org/other/releases/tag/v25"},
+            {"repo": "Org/other"},
+            {"url": "https://github.com.evil.example/Org/package/releases/tag/v25"},
+            {"url": self.tag + "?x"},
+            {"url": self.tag + "/../other"},
+            {"badge": "Pre-release"},
         ):
+            self.page.return_value = self.github_page(**options)
             with (
-                self.subTest(field=field),
-                patch.dict(self.release, {field: bad}),
-                self.assertRaises(ValueError),
+                self.subTest(options=options),
+                self.assertRaises((OSError, ValueError)),
             ):
                 feeds.verify_candidate(self.project, self.url, self.meta_url)
         for proof in (
@@ -97,6 +109,54 @@ class FeedTrustTests(unittest.TestCase):
             with self.subTest(proof=proof), self.assertRaises(ValueError):
                 feeds.verify_candidate(self.project, self.url, proof)
             self.assertNotIn(proof, [c.args[0] for c in self.get.call_args_list])
+
+    def test_empty_releases_is_a_successful_snapshot_but_cannot_approve_a_project(self):
+        self.page.return_value = self.github_page(
+            url=self.latest.removesuffix("/latest"),
+            listing="<div class='blankslate'><h2>There aren’t any releases here</h2></div>",
+        )
+        with self.assertRaisesRegex(ValueError, "henüz yayımlanmış kararlı sürüm yok"):
+            feeds.verify_candidate(self.project, self.url, self.meta_url)
+        spec = {**self.project, "name": "part"}
+        token, rows = feeds.collect(spec, self.url)
+        self.assertEqual((token, rows), (feeds.NO_STABLE_RELEASE, []))
+        self.assertEqual(feeds.collect(spec, self.latest, token), (token, None))
+        self.page.return_value = self.github_page(
+            url=self.latest.removesuffix("/latest"), listing="Oops"
+        )
+        with self.assertRaises(OSError):
+            feeds.collect(spec, self.latest, token)
+        self.page.side_effect = OSError("forbidden")
+        with self.assertRaises(OSError):
+            feeds.collect(spec, self.latest, token)
+
+    def test_collects_owned_releases_even_from_legacy_endpoint_without_rest(self):
+        spec = {**self.project, "name": "part"}
+        token, rows = feeds.collect(spec, self.url)
+        self.assertEqual((rows[0]["project_version"], rows[0]["version"]), ("v25", ""))
+        self.assertEqual(rows[0]["source_url"], self.tag)
+        self.assertEqual(rows[0]["compatibility"][0]["max_major"], 18)
+        self.assertEqual(feeds.collect(spec, self.latest, token), (token, None))
+        self.assertNotIn(self.url, [call.args[0] for call in self.get.call_args_list])
+        self.assertEqual(
+            {call.args[0] for call in self.page.call_args_list}, {self.latest}
+        )
+        owner = self.owner.pop("stable")
+        for status in ("testing", "unstable"):
+            self.meta["release_status"] = status
+            self.owner[status] = owner
+            self.assertEqual(feeds.collect(spec, self.latest), (token, rows))
+            with self.assertRaises(ValueError):
+                feeds.verify_candidate(self.project, self.latest, self.meta_url)
+            del self.owner[status]
+        self.owner["unstable"] = owner
+        self.meta["resources"]["repository"]["web"] = "https://github.com/Org/other"
+        self.assertEqual(
+            feeds.collect(spec, self.latest, token), (feeds.PROJECT_MISMATCH, [])
+        )
+        self.data[self.meta_url] = {}
+        with self.assertRaises(ValueError):
+            feeds.collect(spec, self.latest, token)
 
     def test_mirror_proof_covers_child_bytes_and_cached_publisher_token(self):
         cache = {}
@@ -150,7 +210,8 @@ class FeedTrustTests(unittest.TestCase):
 
     def test_repository_url_only_creates_a_safe_project_link(self):
         self.meta["resources"] = {
-            "repository": {"url": "git://github.com/Org/package.git"}
+            "homepage": "https://github.com/Org/unrelated",
+            "repository": {"url": "git://github.com/Org/package.git"},
         }
         row = feeds.pgxn_records(self.meta, self.spec, self.meta_url)[0]
         self.assertEqual(row["upstream"], ["https://github.com/org/package"])

@@ -87,6 +87,58 @@ def setup(con):
     con.execute("CREATE INDEX IF NOT EXISTS catalog_candidate_scope ON catalog_candidates(key,status)")
     con.execute("""UPDATE catalog_sources SET next_check=min(next_check,retrieved+86400)
                    WHERE key IN ('pgxn-extensions','pgxn-distributions') AND retrieved IS NOT NULL""")
+    migrate_project_releases(con)
+
+
+def migrate_project_releases(con):
+    legacy = "https://api.github.com/repos/%/releases/latest"
+    keep = {}
+    # A manual veto covers all spellings of the same GitHub repository.
+    for cid, key, url, status in con.execute(
+        """SELECT id,key,url,status FROM catalog_candidates WHERE key LIKE 'project:%'
+           ORDER BY CASE status WHEN 'rejected' THEN 0 WHEN 'approved' THEN 1 WHEN 'auto' THEN 2 ELSE 3 END,id"""
+    ).fetchall():
+        canonical = feeds.project_release_url(url)
+        if canonical is None:
+            continue
+        identity = (key, canonical.lower())
+        if identity in keep:
+            if status in ("auto", "approved"):
+                set_candidate(
+                    con,
+                    cid,
+                    key,
+                    url,
+                    status,
+                    "rejected",
+                    "Aynı proje kaydı birleştirildi",
+                    int(time.time()),
+                )
+            con.execute("DELETE FROM catalog_candidates WHERE id=?", (cid,))
+        else:
+            keep[identity] = (cid, url)
+    for (_, canonical), (cid, url) in keep.items():
+        if url != canonical:
+            con.execute(
+                """UPDATE catalog_candidates SET url=?,due=CASE WHEN status IN ('pending','auto')
+                   AND lower(coalesce(issue,reason,'')) LIKE '%rate limit%' THEN -1 ELSE due END
+                   WHERE id=?""",
+                (canonical, cid),
+            )
+    for key, raw, url in con.execute(
+        """SELECT key,spec,url FROM catalog_sources WHERE key LIKE 'project:%'
+           AND (url LIKE ? OR lower(url)!=url)""",
+        (legacy,),
+    ).fetchall():
+        if canonical := feeds.project_release_url(url):
+            spec = json.loads(raw)
+            spec["url"] = canonical.lower()
+            con.execute(
+                """UPDATE catalog_sources SET url=?,spec=?,active_url=CASE WHEN active_url=url THEN NULL ELSE active_url END,
+                   next_check=CASE WHEN lower(error) LIKE '%rate limit%' THEN -1 ELSE 0 END
+                   WHERE key=?""",
+                (spec["url"], packed(spec), key),
+            )
 
 
 def catalog_security_jobs(db):
@@ -144,7 +196,11 @@ def enroll(con, spec, row):
                 )
                 if not match:
                     continue
-                endpoint = f"https://api.github.com/repos/{match[1]}/{match[2]}/releases/latest"
+                endpoint = feeds.project_release_url(
+                    f"https://github.com/{match[1]}/{match[2]}/releases/latest"
+                )
+                if endpoint is None:
+                    continue
                 # Project release news is its own source; it cannot stand in for PGXN or distro errata.
                 key = "project:" + row["name"].casefold()
                 proof = (
@@ -157,6 +213,8 @@ def enroll(con, spec, row):
 
 def candidate(con, key, url, evidence):
     if feeds.public_url(url) and feeds.public_url(evidence):
+        if key.startswith("project:") and (canonical := feeds.project_release_url(url)):
+            url = canonical.lower()
         con.execute(
             """INSERT INTO catalog_candidates(key,url,evidence) VALUES(?,?,?)
                ON CONFLICT(key,url) DO UPDATE SET evidence=excluded.evidence
@@ -250,10 +308,15 @@ def publish(db, spec, endpoint, previous, now, token, rows, primary_error=None):
                     (key,),
                 )
             ticket = spec.get("interval", feeds.WEEK)
+            issue = (
+                "PGXN yayıncı kaydı bu eklentiyi seçilen depoyla eşleştirmiyor."
+                if key.startswith("project:") and token == feeds.PROJECT_MISMATCH
+                else None
+            )
             con.execute(
-                """UPDATE catalog_sources SET token=?,active_url=?,retrieved=?,error=NULL,primary_error=?,
+                """UPDATE catalog_sources SET token=?,active_url=?,retrieved=?,error=?,primary_error=?,
                            next_check=?,failures=0 WHERE key=?""",
-                (token, endpoint, now, primary_error, now + ticket, key),
+                (token, endpoint, now, issue, primary_error, now + ticket, key),
             )
 
 
@@ -319,7 +382,7 @@ def set_candidate(con, cid, key, url, old, status, reason, now):
                            AND (?='approved' OR error IS NOT NULL OR retrieved IS NULL)""",
                 (key, status),
             )
-    elif old == "auto":
+    elif old in ("auto", "approved"):
         if project:
             source = key + ":" + str(cid)
             # Preserve the facts and revision history when removing a trusted project from the live catalog.
@@ -393,7 +456,7 @@ def verify_one(db, cache):
             FROM catalog_candidates c LEFT JOIN catalog_sources s ON s.key=c.key
             WHERE c.status IN ('pending','auto') AND c.due<=?
               AND (c.key NOT LIKE 'project:%' OR (SELECT project_due FROM catalog_discovery WHERE id=1)<=?)
-            ORDER BY (c.key LIKE 'project:%') DESC,
+            ORDER BY (c.key LIKE 'project:%') DESC,(c.due<0) DESC,
               NOT EXISTS(SELECT 1 FROM catalog_candidates other WHERE other.key=c.key
                          AND other.status IN ('approved','auto')) DESC,
               (s.error IS NOT NULL) DESC,c.due,c.id LIMIT 1""",
@@ -406,9 +469,9 @@ def verify_one(db, cache):
         lease = now + 900
         con.execute("UPDATE catalog_candidates SET due=? WHERE id=?", (lease, cid))
         if key.startswith("project:"):
-            # Anonymous GitHub APIs have an hourly quota. Spread project checks over the day.
+            # Leave room between requests even when an upgrade makes many projects due at once.
             con.execute(
-                "UPDATE catalog_discovery SET project_due=? WHERE id=1", (now + 120,)
+                "UPDATE catalog_discovery SET project_due=? WHERE id=1", (now + 30,)
             )
     transient = False
     try:
@@ -639,7 +702,7 @@ def fact_info(row):
 
 
 def source_info(row):
-    key, raw, primary, active, checked, error, due, primary_error = row
+    key, raw, primary, active, checked, error, due, primary_error, token = row
     spec = json.loads(raw)
     return dict(
         key=key,
@@ -651,6 +714,7 @@ def source_info(row):
         next_check=due,
         error=error,
         primary_error=primary_error,
+        no_stable_release=key.startswith("project:") and token == feeds.NO_STABLE_RELEASE,
         **{k: spec.get(k, "") for k in ("distro", "release", "arch", "repo")},
     )
 
@@ -744,7 +808,7 @@ def fetch_core(db, url, primary):
     return body
 
 
-SOURCE_FIELDS = "key,spec,url,active_url,retrieved,error,next_check,primary_error"
+SOURCE_FIELDS = "key,spec,url,active_url,retrieved,error,next_check,primary_error,token"
 FACT_FIELDS = "s.key,s.retrieved,s.error,s.spec,f.data,f.digest"
 LIVE = " FROM catalog_current c JOIN catalog_facts f ON c.id=f.id JOIN catalog_sources s ON c.key=s.key "
 
@@ -947,6 +1011,8 @@ def extension_cards(con, names, summary):
             card["extension_types"].append(typ)
         if origin:
             proof = {"url": origin, "checked": fact["checked"], "stale": fact["stale"]}
+            if typ == "project" and fact.get("project_version"):
+                proof["project_version"] = fact["project_version"]
             if proof not in card["sources"]:
                 card["sources"].append(proof)
         for c in fact.get("compatibility", []):

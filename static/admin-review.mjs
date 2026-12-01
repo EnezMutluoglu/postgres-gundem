@@ -398,11 +398,9 @@ async function loadSources(
             : null,
           dateText(s.retrieved),
           s.error ||
-            (s.primary_error
-              ? "Yedek devrede · " + s.primary_error
-              : s.retrieved
-                ? "Doğrulandı"
-                : "İlk kontrol bekleniyor"),
+            (s.primary_error && "Yedek devrede · " + s.primary_error) ||
+            (s.no_stable_release && "GitHub’da henüz kararlı sürüm yayımlanmamış") ||
+            (s.retrieved ? "Doğrulandı" : "İlk kontrol bekleniyor"),
         ]),
       );
     if (fail.length) {
