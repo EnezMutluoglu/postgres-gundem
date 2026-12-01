@@ -24,6 +24,7 @@ EL = ("8", "9", "10")
 PG = tuple(str(n) for n in range(15, 20))
 ARCH = {"amd64": "x86_64", "arm64": "aarch64"}
 PGDG_RPM = "https://download.postgresql.org/pub/repos/yum/"
+UBUNTU_MIRRORS = "https://api.launchpad.net/1.0/ubuntu/archive_mirrors"
 
 
 def source(
@@ -353,6 +354,59 @@ def collect(spec, url, previous_token=None):
     return digest, rows()
 
 
+def ubuntu_mirrors(spec):
+    # Launchpad lists archive and ports mirrors together. Only propose HTTPS
+    # roots explicitly identifying the appropriate archive. Fetches of any
+    # proposed mirror wait for approval and use the normal signed APT path.
+    seen = {spec["url"], *spec.get("alternates", ())}
+    count = 0
+    for start in range(0, 1000, 100):
+        directory = f"{UBUNTU_MIRRORS}?ws.size=100&ws.start={start}"
+        page = json.loads(net.small(directory))
+        for mirror in page["entries"]:
+            if (
+                mirror.get("distribution_link")
+                != "https://api.launchpad.net/1.0/ubuntu"
+                or mirror.get("enabled") is not True
+                or mirror.get("status") != "Official"
+                or mirror.get("content") != "Archive"
+            ):
+                continue
+            base = mirror.get("https_base_url") or ""
+            try:
+                p = urlsplit(base)
+                if (
+                    p.scheme != "https"
+                    or not p.hostname
+                    or p.username is not None
+                    or p.password is not None
+                    or p.port not in (None, 443)
+                    or p.query
+                    or p.fragment
+                ):
+                    continue
+            except ValueError:
+                continue
+            leaf = p.path.rstrip("/").rsplit("/", 1)[-1]
+            ports = leaf == "ubuntu-ports" or (
+                not leaf and p.hostname.split(".")[0] == "ubuntu-ports"
+            )
+            if not (
+                (spec["arch"] == "arm64" and ports)
+                or (spec["arch"] == "amd64" and leaf in ("ubuntu", "ubuntu-archive"))
+            ):
+                continue
+            url = base.rstrip("/") + f"/dists/{spec['suite']}/InRelease"
+            if url not in seen:
+                seen.add(url)
+                yield url, directory
+                count += 1
+                if count == 5:
+                    return
+        if not page.get("next_collection_link"):
+            return
+
+
 def discover(spec):
     """Return candidate URLs from an official directory, never approve them."""
     urls = []
@@ -372,6 +426,13 @@ def discover(spec):
                         "repodata/repomd.xml",
                     )
                 )
+    elif (
+        spec["driver"] == "apt"
+        and spec["distro"] == "ubuntu"
+        and spec["repo"] == "vendor"
+    ):
+        yield from ubuntu_mirrors(spec)
+        return
     elif (
         spec["driver"] == "apt"
         and spec["distro"] == "debian"

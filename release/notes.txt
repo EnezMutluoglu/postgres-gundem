@@ -1,3 +1,5 @@
+Ubuntu paket deposuna erişim kesildiğinde panel artık Canonical'ın resmî ayna dizininden kullandığınız mimariye uygun adresler önerir. Ayarlar bölümünde kaynağı inceleyip onaylayabilirsiniz. APT, seçtiğiniz aynadan gelen dizinin Ubuntu imzasını ve paket listesinin dosya özetini denetler.
+
 Kurulum profilleri tarayıcıda saklanır. PostgreSQL sürümünü, dağıtımı, depoyu, mimariyi ve eklentileri elle girin veya yerel paket listenizi içe aktarın. Beni etkileyenler kartından ortamınızı ilgilendiren duyuruları ve paketlerin doğrulama durumunu okuyabilirsiniz.
 
 Eklenti kataloğu proje uyumluluğunu ve dağıtıma ait paket kanıtını ayrı gösterir. Kaynaklar kesildiğinde son doğrulama zamanı görünür. Yeni yedek adresler yönetici onayına sunulur. Bakım takvimi, sürümler arası geçiş raporu ve okunan güvenlik duyurularındaki önemli değişiklikler ana sayfadan açılabilir.

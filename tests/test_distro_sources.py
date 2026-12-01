@@ -260,3 +260,71 @@ class DistributionSources(unittest.TestCase):
                 )
             ],
         )
+
+    def test_ubuntu_launchpad_archive_and_ports_are_separate_pending_candidates(self):
+        def mirror(base, **fields):
+            return dict(
+                {
+                    "https_base_url": base,
+                    "enabled": True,
+                    "status": "Official",
+                    "content": "Archive",
+                    "distribution_link": "https://api.launchpad.net/1.0/ubuntu",
+                },
+                **fields,
+            )
+
+        pages = [
+            {
+                "entries": [
+                    mirror("https://old.example/ubuntu/", enabled=False),
+                    mirror("http://clear.example/ubuntu/"),
+                    mirror("https://candidate.example/ubuntu/", status="Unofficial"),
+                    mirror("https://cred:pass@bad.example/ubuntu/"),
+                    mirror("https://iso.example/ubuntu/", content="CD Image"),
+                    mirror("https://other.example/ubuntu/", distribution_link="other"),
+                    mirror("https://archive.ubuntu.com/ubuntu/"),
+                    mirror("https://generic.example/ubuntu/"),
+                ],
+                "next_collection_link": "https://unrelated.example/page",
+            },
+            {
+                "entries": [
+                    mirror("https://generic.example/ubuntu/"),
+                    mirror("https://port.example/pub/ubuntu-ports/"),
+                    mirror("https://ubuntu-ports.example/"),
+                    mirror("https://mixed.example/download/"),
+                ]
+            },
+        ]
+        directory = distro.UBUNTU_MIRRORS + "?ws.size=100&ws.start="
+        for arch, expect in [
+            ("amd64", [("https://generic.example/ubuntu", "0")]),
+            (
+                "arm64",
+                [
+                    ("https://port.example/pub/ubuntu-ports", "100"),
+                    ("https://ubuntu-ports.example", "100"),
+                ],
+            ),
+        ]:
+            s = self.sources[f"ubuntu/22.04/{arch}/jammy-security"]
+            with patch.object(
+                net, "small", side_effect=[json.dumps(p).encode() for p in pages]
+            ) as fetch:
+                self.assertEqual(
+                    list(distro.discover(s)),
+                    [
+                        (root + "/dists/jammy-security/InRelease", directory + offset)
+                        for root, offset in expect
+                    ],
+                )
+            self.assertEqual(
+                [call.args[0] for call in fetch.call_args_list],
+                [directory + "0", directory + "100"],
+            )
+        with patch.object(net, "small") as fetch:
+            self.assertEqual(
+                list(distro.discover(self.sources["pgdg-apt/jammy/arm64"])), []
+            )
+            fetch.assert_not_called()
