@@ -1,3 +1,3 @@
-Her gün resmî dizinlerde yeni kaynaklar aranır. Geçerli yayıncı kanıtı bulunan paket aynaları ve PGXN eklentilerinin doğrulanmış proje sürüm adresleri otomatik onaylanır. Güncellemeden önce bekleyen adaylar da sıraya alınır.
+Panel güncelleyicisi son kararlı sürümü GitHub’ın herkese açık sürüm bağlantısından bulur. GitHub REST API kotası dolduğunda da Ayarlar üzerinden yeni sürüm denetlenebilir ve kurulabilir. Sürüm bildiriminin imzası ve mimariye uygun imaj doğrulanır.
 
-Ayarlar bölümünde son ve sonraki keşfi, her onayın gerekçesini ve yayıncı bağlantısını görebilirsiniz. Elle reddedilen veya onayı geri alınan adres yeniden eklenmez. Geçici erişim hatalarında denetim tekrarlanır. Haberleri çeviren yerel model kullanılmaya devam eder. Kaynak keşfi için ikinci model gerekmez.
+Mevcut Hetzner Docker kurulumunda 403 hatası alıyorsanız bu sürümdeki hetzner-kur.sh betiğini bir kez --sadece-guncelleyici seçeneğiyle çalıştırın. Ardından Ayarlar üzerinden güncellemeyi başlatın.

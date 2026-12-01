@@ -279,6 +279,54 @@ class SwitchTests(unittest.TestCase):
         self.m.stop.assert_not_called()
         self.assertEqual(self.module.read(self.m.active), self.old)
 
+    def test_check_uses_latest_public_asset_and_tag_specific_signature(self):
+        releases = f"https://github.com/{self.module.REPO}/releases"
+        tag = "v1.2.0"
+        digest = "1" * 64
+        image = {
+            "digest": "sha256:" + digest,
+            "id": "sha256:" + digest,
+            "sha256": digest,
+            "bytes": 100,
+        }
+        content = json.dumps(
+            {
+                "tag": tag,
+                "schema": 1,
+                "controller_api": 1,
+                "images": {self.m.arch: image},
+                "model": {"file": "local.gguf", "type": "gemma", "sha256": digest},
+                "notes": "Bakım",
+            }
+        ).encode()
+        files = {
+            f"{releases}/latest/download/release.json": content,
+            f"{releases}/download/{tag}/release.sig": b"x" * 64,
+        }
+        with patch.object(
+            self.module, "fetch", side_effect=lambda url, limit: files[url]
+        ):
+            with patch.object(self.module, "run") as verify:
+                self.assertEqual(self.m.check()["tag"], tag)
+                verify.assert_called_once()
+                self.assertIn("-verify", verify.call_args.args)
+                self.assertEqual(self.module.read(self.m.status)["available"], tag)
+            with self.assertRaises(subprocess.CalledProcessError):
+                self.m.check()
+        self.assertEqual(self.module.read(self.m.active), self.old)
+
+    def test_latest_asset_rejects_prerelease_or_path_before_signature_request(self):
+        for tag in ("v1.2.0-rc1", "../other"):
+            with (
+                self.subTest(tag=tag),
+                patch.object(
+                    self.module, "fetch", return_value=json.dumps({"tag": tag}).encode()
+                ) as fetch,
+                self.assertRaisesRegex(ValueError, "sürüm etiketi"),
+            ):
+                self.m.check()
+            self.assertEqual(fetch.call_count, 1)
+
     def test_unsigned_manifest_rejected_before_inspecting_images(self):
         with patch.object(
             self.module, "fetch", side_effect=[b'{"tag":"v1.0.1"}', b"x" * 64]

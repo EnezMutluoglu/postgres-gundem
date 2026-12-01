@@ -59,7 +59,7 @@ if [[ -s $PG_ROOT/manager/active.json ]] &&
   if ! cmp -s controller.py "$target" || [[ $mode == --sadece-guncelleyici ]]; then
     current=$(sha256sum "$target")
     case "${current%% *}" in
-      ec3066fef8dffe275a71ed54c55a407515f6493c249c2dd15cbb261c58381c1a|a281874372c0304d1f49465d0c1f7d26ff1376fd5ac5f3173fdd2aeaacde1334) ;;
+      ec3066fef8dffe275a71ed54c55a407515f6493c249c2dd15cbb261c58381c1a|a281874372c0304d1f49465d0c1f7d26ff1376fd5ac5f3173fdd2aeaacde1334|206132879963fa1ac36292d348f39d1b6a378643f56fc3172229fa1f8baa506d) ;;
       *) cmp -s controller.py "$target" || { echo 'Kurulu güncelleyici farklı bir sürüme ait.' >&2; exit 1; } ;;
     esac
     python3 - "$PG_ROOT" <<'PY'
@@ -76,7 +76,7 @@ PY
     mv -fT -- "$tmp" "$target"
     docker restart "$updater" >/dev/null
   fi
-  echo 'Panel sürümü artık yönetici isteğiyle denetlenir.'
+  echo 'Güncelleyici hazır. Ayarlar → Güncellemeler bölümünde “Şimdi denetle”ye basın. Yeni sürüm göründüğünde “Güncelle”yi seçin.'
   if [[ $mode == --sadece-guncelleyici ]]; then exit 0; fi
   helper=$PG_ROOT/controller/admin-password.py
   if printf '%s  %s\n' 2cc374024ddcbe2a41c620aa180e253ac2705838f554dd69e61b882faa75ab8a "$helper" | sha256sum -c --status; then

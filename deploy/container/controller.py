@@ -92,10 +92,11 @@ def file_hash(path):
     return h.hexdigest()
 
 
-def manifest(tag, arch):
+def manifest(tag, arch, *, content=None):
     number(tag)
     base = f"https://github.com/{REPO}/releases/download/{tag}/"
-    content = fetch(base + "release.json", 65536)
+    if content is None:
+        content = fetch(base + "release.json", 65536)
     with tempfile.TemporaryDirectory() as d:
         p = Path(d) / "release"
         p.write_bytes(content)
@@ -158,13 +159,12 @@ class Manager:
         save(self.status, current)
 
     def check(self):
-        release = json.loads(
-            fetch(f"https://api.github.com/repos/{REPO}/releases/latest", 262144)
+        content = fetch(
+            f"https://github.com/{REPO}/releases/latest/download/release.json", 65536
         )
-        tag = release["tag_name"]
-        if release["draft"] or release["prerelease"]:
-            raise ValueError("Kararlı sürüm bekleniyor.")
-        new = manifest(tag, self.arch)
+        # Pin the signature to this tag even if another release appears mid-check.
+        tag = json.loads(content)["tag"]
+        new = manifest(tag, self.arch, content=content)
         old = read(self.active)
         newer = not old or number(tag) > number(old["tag"])
         self.message(
