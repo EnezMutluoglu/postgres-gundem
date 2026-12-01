@@ -1,4 +1,6 @@
-Ubuntu paket deposuna erişim kesildiğinde panel artık Canonical'ın resmî ayna dizininden kullandığınız mimariye uygun adresler önerir. Ayarlar bölümünde kaynağı inceleyip onaylayabilirsiniz. APT, seçtiğiniz aynadan gelen dizinin Ubuntu imzasını ve paket listesinin dosya özetini denetler.
+Rocky Linux 8 ve AlmaLinux 8'de tarihsel PostgreSQL 9.6 modül akışını da barındıran AppStream depolarındaki PostgreSQL 15 ve 16 paketleri okunabiliyor. Ubuntu'nun büyük paket içerik dizinleri, açılmış boyut ve dosya özeti imzalı depo bildiriminden doğrulanarak akış halinde işleniyor.
+
+Ubuntu paket deposuna erişim kesildiğinde panel Canonical'ın resmî ayna dizininden kullandığınız mimariye uygun adresler önerir. Ayarlar bölümünde kaynağı inceleyip onaylayabilirsiniz. APT, seçtiğiniz aynadan gelen dizinin Ubuntu imzasını ve paket listesinin dosya özetini denetler.
 
 Kurulum profilleri tarayıcıda saklanır. PostgreSQL sürümünü, dağıtımı, depoyu, mimariyi ve eklentileri elle girin veya yerel paket listenizi içe aktarın. Beni etkileyenler kartından ortamınızı ilgilendiren duyuruları ve paketlerin doğrulama durumunu okuyabilirsiniz.
 

@@ -1,3 +1,5 @@
+import gzip
+import hashlib
 import io
 import json
 import os
@@ -103,14 +105,17 @@ class DistributionSources(unittest.TestCase):
         binary = b"Package: unrelated\nSource: primary (2:1.3-2)\nVersion: 2:1.3-2+b1\nArchitecture: all\nDescription: Extension bundle\n\nPackage: other\nVersion: 2\nArchitecture: amd64\n\n"
         full = {
             "main/Contents-amd64.gz": ("abc", 5, "sha256"),
+            "main/Contents-amd64": ("abc-plain", len(data), "sha512"),
             "main/binary-amd64/Packages.xz": ("def", 10, "sha512"),
         }
         spec = self.sources["debian/12/amd64/bookworm"]
         downloads = []
 
         @contextmanager
-        def fixture(base, ent):
+        def fixture(base, ent, plain=None):
             downloads.append(ent[0])
+            if "Contents" in ent[0]:
+                self.assertEqual(plain, full["main/Contents-amd64"])
             yield io.BytesIO(data if "Contents" in ent[0] else binary)
 
         with (
@@ -133,6 +138,38 @@ class DistributionSources(unittest.TestCase):
             self.assertNotEqual(changed, token)
             list(rows)
             self.assertEqual(downloads.count("main/Contents-amd64.gz"), 1)
+            full["main/Contents-amd64"] = ("changed-plain", len(data), "sha512")
+            _, rows = distro.collect(spec, spec["url"], changed)
+            list(rows)
+            self.assertEqual(downloads.count("main/Contents-amd64.gz"), 2)
+
+    def test_signed_plain_size_and_digest_are_checked_on_complete_stream(self):
+        content = b"package ownership\n" * 20000
+        compressed = gzip.compress(content)
+        sha = hashlib.sha512(content).hexdigest()
+        for expected, size in [
+            (sha, len(content) + 1),
+            (sha, len(content) - 1),
+            ("0" * 128, len(content)),
+            (sha, (16 << 30) + 1),
+        ]:
+            with (
+                self.assertRaises(ValueError),
+                net.unpack(
+                    io.BytesIO(compressed),
+                    "Contents.gz",
+                    limit=16 << 30,
+                    plain=(expected, size, "sha512"),
+                ) as src,
+            ):
+                src.read(1)
+        with net.unpack(
+            io.BytesIO(compressed),
+            "Contents.gz",
+            limit=16 << 30,
+            plain=(sha, len(content), "sha512"),
+        ) as src:
+            self.assertEqual(src.read(7), b"package")
 
     def test_strict_network_bounds_and_checksums(self):
         with patch.object(net, "request", return_value=io.BytesIO(b"1234")):
@@ -241,6 +278,21 @@ class DistributionSources(unittest.TestCase):
         self.assertEqual(
             [rows[0][key] for key in ("release", "fixed", "stream", "arch", "distro")],
             ["9", "15.10-1.module+el9.5", "postgresql:15", "arm64", "rhel"],
+        )
+
+    def test_el8_mixed_postgresql_streams_in_one_index(self):
+        spec = self.sources["alma/8/amd64/AppStream/packages"]
+        record = {"package": "postgresql-contrib", "source_package": "postgresql"}
+        rows = [
+            row
+            for stream in ("9.6", "12", "15", "vendor-preview")
+            for row in packages.package_rows(
+                dict(record, stream="postgresql:" + stream), {}, spec
+            )
+        ]
+        self.assertEqual(
+            [(row["stream"], row["pg"]) for row in rows],
+            [("postgresql:15", "15"), ("postgresql:vendor-preview", "")],
         )
 
     def test_only_official_same_arch_candidates_are_proposed(self):

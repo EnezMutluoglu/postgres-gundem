@@ -36,22 +36,22 @@ Varsayılan çevirmen TranslateGemma 4B Q4_K_M, 40 DBA cümlesinin 38'inde tekni
 
 Linux ARM64 veya x86-64, Docker Engine ve Compose v2 gerekir. Kurucu sunucudaki Bash, Python 3.9+, OpenSSL 3, curl ve tar araçlarını kullanır. Model sunucunun işlemcisiyle çalışır. Ağırlıkları bellek eşleme ile açar ve bir seferde bir metin çevirir. Model ve SQLite yeni sürümlerde de aynı sunucu klasörlerinde kalır.
 
-**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.3.1 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
+**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.3.2 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.2/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
 ```
 
 Kurucu aynı Docker sunucusunda çalışan tek bir `cloudflare/cloudflared` bağlayıcısını otomatik seçer ve tünelin ağından paneli sınar. Birden fazla bağlayıcınız veya özel imajınız varsa `CLOUDFLARED_CONTAINER=konteyner-adı bash /root/postgres-gundem-kur.sh` kullanın. Mevcut Cloudflare rotasında **Type** değerini `HTTP`, **URL** değerini `postgres-gundem:8080` yapın. Bağlayıcı Compose ile yeniden oluşturuluyorsa aşağıdaki [Cloudflare Tunnel](#cloudflare-tunnel) ağ ayarını da uygulayın.
 
-Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.3.1 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.3.1)
+Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.3.2 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.3.2)
 
 ```bash
 set -e
 cd /root
 mkdir -p postgres-gundem-kurulum
 cd postgres-gundem-kurulum
-url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.1
+url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.2
 curl -fLO "$url/kurulum.tar.gz"
 curl -fLO "$url/kurulum.tar.gz.sha256"
 sha256sum -c kurulum.tar.gz.sha256
@@ -66,7 +66,7 @@ Modeli başka makinede indirdiyseniz `bash get-model.sh /root/model.gguf` kullan
 Eski Docker kurulumunda saatlik yazılım denetimini kaldırmak için root oturumunda aşağıdaki komutu bir kez çalıştırın. Betik yalnızca güncelleyici konteynerini yeniden başlatır.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.3.2/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
 ```
 
 ### Çalışan Hetzner panelinden geçiş
@@ -123,6 +123,8 @@ du -sh /srv/postgres-gundem/{data,arsiv,models,manager}
 | `config/` | Yönetici parolasının özeti ve oturum anahtarı |
 
 Yerel model 2,32 GiB tutar. Konteyner motoru açılmış imaj katmanlarını ayrıca saklar. SQLite veritabanı yeni haberler, çeviriler ve paket kataloğunun geçmişiyle büyür. Panel, depo dizinlerini işlerken geçici dosyaları aynı veri birimine yazar. Her aylık arşiv kopyası saklanır. Disk kullanımını yukarıdaki `du` komutuyla izleyebilir ve eski kopyaları ikinci diske taşıyabilirsiniz. Modeli içeren çevrimdışı kurulum dosyalarını sunucuda tutmak ayrıca 2,32 GiB yer gerektirir.
+
+1 Aralık 2026 tarihli WSL kabul testinde yalnız katalog için boş bir veritabanıyla başlandı. 717 kaynaklık ilk geçiş 38 dakika 52 saniye sürdü. İlk geçişte 699 kaynak doğrulandığında SQLite 119,7 MiB, geçici dosyalar dahil veri biriminin ölçülen en yüksek kullanımı 522,5 MiB oldu. Bunlar ilk taramanın ölçümleridir. Haber geçmişi, aylık arşivler, eski sürüme dönüş kopyası ve konteyner imajları ayrıca yer tutar. Ubuntu 22.04 ARM64 güvenlik deposunun 7,09 GiB içerik diziniyle yapılan ek testte, panel imzalı veriyi akış halinde okurken yaklaşık 390 MiB geçici disk kullandı.
 
 Güncellemede önce imaj ve model doğrulanır. Panel kısa süre durdurulur, SQLite’ın tutarlı kopyası alınır ve yeni sürüm başlatılır. Sağlık kontrolü başarısızsa önceki imajla ilişkili veritabanı geri yüklenir. Başarılı bir geçişi daha sonra elle geri aldığınızda veriler önceki geçiş anına döner.
 

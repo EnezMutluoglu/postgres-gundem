@@ -45,7 +45,9 @@ def package_rows(record, controls, spec):
     pg_hint = re.search(r"^postgresql-?(\d+)(?:-|$|[a-z])", name)
     pg_major = pg_hint[1] if pg_hint else spec.get("pg", "")
     if not pg_major and record["stream"].startswith("postgresql:"):
-        pg_major = record["stream"].split(":", 1)[1]
+        # Enterprise Linux 8 still ships the historical "9.6" module stream.
+        stream = re.fullmatch(r"postgresql:(\d+)(?:\.\d+)?", record["stream"])
+        pg_major = stream[1] if stream else ""
     if not pg_major and re.fullmatch(r"postgresql(?:-server)?", name):
         match = re.match(r"(?:\d+:)?(\d+)\.", record["version"])
         pg_major = match[1] if match else ""
@@ -122,17 +124,19 @@ def token(entries):
 
 
 @contextmanager
-def resource(base, entry):
+def resource(base, entry, plain=None):
     name, digest, size, algorithm = entry
     url = urljoin(base, net.relative_name(name))
     with (
         net.download(url, digest, size, kind=algorithm) as raw,
-        net.unpack(raw, name) as src,
+        net.unpack(
+            raw, name, limit=(16 if plain is not None else 4) << 30, plain=plain
+        ) as src,
     ):
         yield src
 
 
-def control_index(spec, slot, base, entry, extract):
+def control_index(spec, slot, base, entry, extract, plain=None):
     # Unrelated updates to Packages must not re-download an unchanged 100+ MiB
     # Contents/filelists index. Cache just the parsed SQL file ownership.
     directory = os.environ.get("GUNDEM_DATA")
@@ -142,12 +146,16 @@ def control_index(spec, slot, base, entry, extract):
         cache = Path(directory) / ".package-index" / (key + ".json")
         try:
             saved = json.loads(cache.read_bytes())
-            if saved["hash"] == entry[1] and saved["schema"] == 1:
+            if (
+                saved["hash"] == entry[1]
+                and saved["schema"] == 1
+                and saved.get("plain") == (list(plain) if plain else None)
+            ):
                 return saved["owners"]
         except (OSError, ValueError, KeyError):
             pass
     owners = defaultdict(lambda: defaultdict(set))
-    with resource(base, entry) as src:
+    with resource(base, entry, plain) as src:
         extract(src, owners)
     result = {
         owner: {pg: sorted(names) for pg, names in groups.items()}
@@ -162,7 +170,8 @@ def control_index(spec, slot, base, entry, extract):
         try:
             tmp.write_text(
                 json.dumps(
-                    dict(hash=entry[1], schema=1, owners=result), separators=(",", ":")
+                    dict(hash=entry[1], plain=plain, schema=1, owners=result),
+                    separators=(",", ":"),
                 ),
                 encoding="utf-8",
             )
@@ -220,7 +229,11 @@ def collect_apt(spec, url, previous):
             owners.add(contents)
     if not packages:
         raise ValueError("İmzalı dizinde mimariye ait paket listesi yok")
-    new = token((n, hashes[n][0]) for n in packages + sorted(owners))
+    signed_plain = {
+        n: hashes.get(n.removesuffix(".xz").removesuffix(".gz"))
+        for n in packages + sorted(owners)
+    }
+    new = token((n, hashes[n], signed_plain[n]) for n in signed_plain)
     if new == previous:
         return new, None
 
@@ -228,13 +241,18 @@ def collect_apt(spec, url, previous):
         known = defaultdict(lambda: defaultdict(set))
         for name in sorted(owners):
             entries = control_index(
-                spec, name, base, (name, *hashes[name]), apt_controls
+                spec,
+                name,
+                base,
+                (name, *hashes[name]),
+                apt_controls,
+                signed_plain[name],
             )
             for owner, groups in entries.items():
                 for pg, names in groups.items():
                     known[owner][pg].update(names)
         for name in packages:
-            with resource(base, (name, *hashes[name])) as src:
+            with resource(base, (name, *hashes[name]), signed_plain[name]) as src:
                 for pkg in deb_paragraphs(src):
                     if pkg.get("Architecture") not in (arch, "all"):
                         continue

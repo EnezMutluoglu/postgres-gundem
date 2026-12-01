@@ -136,9 +136,10 @@ def download(url, sha=None, size=None, limit=512 << 20, kind="sha256"):
 
 
 class LimitedReader(io.RawIOBase):
-    def __init__(self, inner, limit):
+    def __init__(self, inner, limit, digest=None):
         self.inner = inner
         self.left = limit
+        self.digest = digest
 
     def readable(self):
         return True
@@ -148,12 +149,25 @@ class LimitedReader(io.RawIOBase):
         self.left -= len(data)
         if self.left < 0:
             raise ValueError("Açılmış depo dizini boyut sınırını aştı")
+        if self.digest is not None:
+            self.digest.update(data)
         buf[: len(data)] = data
         return len(data)
 
 
 @contextmanager
-def unpack(file, filename, limit=4 << 30):
+def unpack(file, filename, limit=4 << 30, plain=None):
+    digest = None
+    if plain is not None:
+        expected_hash, expected_size, algorithm = plain
+        if not 0 <= expected_size <= limit or algorithm not in (
+            "sha256",
+            "sha384",
+            "sha512",
+        ):
+            raise ValueError("Açılmış depo dizini için geçersiz boyut veya özet")
+        limit = expected_size
+        digest = hashlib.new(algorithm)
     process = None
     if filename.endswith(".gz"):
         inner = gzip.GzipFile(fileobj=file)
@@ -176,7 +190,18 @@ def unpack(file, filename, limit=4 << 30):
     else:
         inner = file
     try:
-        yield io.BufferedReader(LimitedReader(inner, limit), 131072)
+        reader = LimitedReader(inner, limit, digest)
+        with io.BufferedReader(reader, 131072) as stream:
+            yield stream
+            if plain is not None:
+                # Even a consumer which only needed the first records must
+                # authenticate the entire plaintext before it can be published.
+                while stream.read(1 << 20):
+                    pass
+                if reader.left != 0 or digest.hexdigest() != expected_hash:
+                    raise ValueError(
+                        "Açılmış depo dizininin boyutu veya özeti uyuşmuyor"
+                    )
         if process and process.wait(timeout=60):
             raise ValueError("Sıkıştırılmış dizin açılamadı")
     finally:
