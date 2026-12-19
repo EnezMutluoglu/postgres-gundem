@@ -1,5 +1,7 @@
 @import url("/static/fonts.css");
 :root {
+  scroll-padding-top: 90px;
+  scrollbar-gutter: stable;
   color-scheme: light;
   --ink: #162c40;
   --muted: #526779;
@@ -57,6 +59,9 @@ button[hidden],
   margin: auto;
 }
 .mast {
+  position: sticky;
+  top: 0;
+  z-index: 10;
   background: var(--nav);
   color: white;
   border-bottom: 3px solid #416e89;
@@ -68,6 +73,7 @@ button[hidden],
   gap: 58px;
 }
 .brand {
+  flex: none;
   text-decoration: none;
   color: #fff;
   display: flex;
@@ -90,6 +96,10 @@ button[hidden],
 .mast nav {
   display: flex;
   gap: 27px;
+  overflow-x: auto;
+  white-space: nowrap;
+  scrollbar-width: thin;
+  scrollbar-color: #7197af var(--nav);
   align-self: stretch;
   align-items: stretch;
 }
@@ -103,16 +113,27 @@ button[hidden],
   border-bottom: 2px solid transparent;
   padding: 2px 2px 0;
 }
-.mast nav a:is(:hover, .active) {
+.mast nav a:is(:hover, [aria-current]) {
   color: white;
   border-color: #81c1db;
 }
+.tools-nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1rem;
+  font-size: 14px;
+  font-weight: 650;
+}
+.tools-nav [aria-current] {
+  text-decoration: none;
+  color: var(--ink);
+}
 .connection {
-  margin-left: auto;
+  margin-top: 6px;
   display: flex;
   align-items: center;
   gap: 9px;
-  color: #d3e3e8;
+  color: var(--muted);
   font-size: 13px;
 }
 .connection i {
@@ -122,7 +143,7 @@ button[hidden],
   background: #b4c2cd;
 }
 .connection.ok i {
-  background: #75dbaf;
+  background: var(--teal);
   box-shadow: 0 0 0 4px #75dbaf17;
 }
 .connection.warn i {
@@ -786,14 +807,13 @@ summary {
   .mast nav {
     order: 3;
     width: 100%;
-    gap: clamp(10px, 3vw, 24px);
-    overflow-x: auto;
-    white-space: nowrap;
-    height: 34px;
+    gap: clamp(4px, 2vw, 14px);
+    justify-content: space-between;
+    height: 42px;
     margin-top: -8px;
   }
   .mast nav a {
-    font-size: 13px;
+    font-size: clamp(12px, 3.6vw, 14px);
   }
   .connection {
     font-size: 12px;

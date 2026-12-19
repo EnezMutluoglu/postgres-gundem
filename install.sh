@@ -121,7 +121,7 @@ elif [[ "$(cat "$root/llama/release" 2>/dev/null || true)" != "$release" ]] || !
 fi
 
 install -m 644 app.py admin.py feeds.py community.py translation_jobs.py news_search.py archive.py turkish.json requirements.txt VERSION "$root/"
-install -m 644 upgrade_reports.py dba_review.py catalog*.py distro_*.py "$root/"
+install -m 644 upgrade_reports.py dba_review.py catalog*.py distro_*.py service_*.py "$root/"
 install -d "$root/distro_keys"
 install -m 644 distro_keys/* "$root/distro_keys/"
 install -d -m 755 "$root/templates"

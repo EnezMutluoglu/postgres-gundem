@@ -24,14 +24,12 @@
           ></a
         >
         <nav aria-label="Ana menü">
-          <a href="#bulten" class="active" data-nav="bulten">Bülten</a
-          ><a href="#gelistirme" data-nav="gelistirme">Geliştirme</a
-          ><a href="#eklentiler" data-nav="eklentiler">Eklentiler</a>
-          <a href="/dis-basin">Dış basın</a><a href="/ayarlar">Ayarlar</a>
+          <a href="/" aria-current="page">Bülten</a>
+          <a href="/dis-basin">Dış basın</a>
+          <a href="/cve">Güvenlik</a>
+          <a href="/profiller">Araçlar</a>
+          <a href="/ayarlar">Ayarlar</a>
         </nav>
-        <span id="connection" class="connection"
-          ><i></i><span>Bağlanıyor</span></span
-        >
       </div>
     </header>
     <main class="shell" id="bulten">
@@ -39,6 +37,9 @@
         <div>
           <div class="dateline" id="today"></div>
           <h1>Günlük bülten<span>.</span></h1>
+          <span id="connection" class="connection" role="status"
+            ><i></i><span>Bağlanıyor</span></span
+          >
         </div>
         <button class="refresh" id="refresh">
           <i data-icon="refresh"></i><span>Yenile</span>
@@ -60,7 +61,7 @@
       <div id="health" role="status" hidden></div>
       <section id="notice" class="notice" hidden aria-live="polite"></section>
       <section class="card profile-overview" id="bana-ozel" aria-labelledby="profile-heading">
-        <div class="tool-actions"><h2 id="profile-heading">Beni etkileyenler</h2><div class="tools-nav"><a href="/profiller">Profillerim</a><a href="/gecis">Geçiş raporu</a></div></div>
+        <div class="tool-actions"><h2 id="profile-heading">Beni etkileyenler</h2><div class="tools-nav"><a href="/profiller">Profillerim</a><a href="/gecis">Geçiş raporu</a><a href="/cve#mailler">CVE mailleri</a></div></div>
         <label id="active-profile-label" hidden>Kurulum <select id="active-profile"></select></label>
         <p id="profile-summary" class="tool-status" role="status">Kişisel profil okunuyor…</p>
         <div id="profile-findings" class="tool-list"></div>

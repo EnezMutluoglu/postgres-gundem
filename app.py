@@ -22,6 +22,7 @@ from archive import archive
 from admin import register
 import catalog
 import dba_review
+import service_reports
 import upgrade_reports
 
 import feeds
@@ -81,6 +82,7 @@ def initialize():
         community.setup(con)
         news_search.setup(con)
         catalog.setup(con)
+        service_reports.setup(con)
         upgrade_reports.setup(con)
         # Apply the same checks to translations produced by earlier releases.
         stale = [
@@ -112,7 +114,7 @@ def initialize():
                VALUES('official',?,0,0,'queued',0,'')""",
             ((source,) for source, _ in stale if source not in EDITORIAL),
         )
-        tasks.recover_v121(con, EDITORIAL)
+        tasks.sync_editorial(con, EDITORIAL)
 
 
 def queue_official(con, item):
@@ -206,9 +208,11 @@ def collect(source):
             raise ValueError("Bakım kaydı bekleniyor: " + ", ".join(errors))
     elif source == "security":
         errors = []
+        index = feeds.security_index()
+        state("security_ids", [info["cve"] for info in index])
         # Publish individual verified advisories even if another page is temporarily unavailable.
         with ThreadPoolExecutor(max_workers=3) as pool:
-            jobs = [pool.submit(feeds.advisory, i) for i in feeds.security_index()]
+            jobs = [pool.submit(feeds.advisory, i) for i in index]
             for task in as_completed(jobs):
                 try:
                     save(source, [task.result()])
@@ -908,6 +912,9 @@ def pending_count(con):
         for (raw,) in con.execute("SELECT data FROM items")
         for s in text_fields(json.loads(raw))
     }
+    originals.update(
+        r[0] for r in con.execute("SELECT json_extract(data,'$.title') FROM service_cves")
+    )
     done = {
         r[0] for r in con.execute("SELECT original FROM texts WHERE translation <> ''")
     }
@@ -1062,6 +1069,10 @@ def review_checks(original, target, lang):
 def translate_round():
     with db() as con:
         items = [json.loads(r[0]) for r in con.execute("SELECT data FROM items")]
+        items.extend(
+            dict(json.loads(r[0]), kind="security")
+            for r in con.execute("SELECT data FROM service_cves")
+        )
         done = {
             r[0]
             for r in con.execute("SELECT original FROM texts WHERE translation<>''")
@@ -1209,12 +1220,14 @@ def no_stale_alerts(response):
 verify_admin = register(app, DATA, MODEL, db, pending_count)
 dba_review.register(app, db, verify_admin, review_checks)
 upgrade_reports.register(app, db, EDITORIAL)
+service_reports.register(app, db, EDITORIAL)
 catalog.register(app, db)
 catalog.register_admin(app, db, verify_admin)
 for route, filename in (
     ("/profiller", "profile.html"),
     ("/katalog", "catalog.html"),
     ("/gecis", "upgrade.html"),
+    ("/cve", "cve.html"),
 ):
     app.add_url_rule(
         route,
@@ -1306,6 +1319,7 @@ if __name__ == "__main__":
     catalog_scratch()
     feeds.core_fetch = lambda url, primary: catalog.fetch_core(db, url, primary)
     workers = [hourly, translate_pending, lambda: catalog.worker(db)]
+    workers.append(lambda: service_reports.worker(db, queue_official, source_status))
     workers.append(lambda: news_search.index(db, EDITORIAL))
     workers.extend(
         [

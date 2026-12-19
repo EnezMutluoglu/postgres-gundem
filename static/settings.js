@@ -43,9 +43,27 @@ function display(id, rows) {
     const dt = document.createElement("dt"),
       dd = document.createElement("dd");
     dt.textContent = key;
-    dd.textContent = value ?? "Bekleniyor";
+    dd.append(value ?? "Bekleniyor");
     list.append(dt, dd);
   }
+}
+function panelCount(id, count) {
+  if (!count) return count;
+  const button = document.createElement("button");
+  button.type = "button";
+  button.textContent = String(count);
+  const panel = el(id);
+  button.setAttribute("aria-controls", id);
+  button.setAttribute(
+    "aria-label",
+    panel.querySelector("summary").textContent + " (" + count + ")",
+  );
+  button.onclick = () => {
+    panel.open = true;
+    panel.querySelector("summary").focus();
+    panel.scrollIntoView({ block: "nearest" });
+  };
+  return button;
 }
 const date = (x) => (x ? new Date(x).toLocaleString("tr-TR") : null);
 async function refresh() {
@@ -57,8 +75,11 @@ async function refresh() {
     ["Yerel model", s.model ? "Hazır" : "Yanıt bekleniyor"],
     ["Son başarılı tarama", date(s.last_scan)],
     ["Resmî bültende çeviri bekleyen metin", s.pending],
-    ["Çeviri belleğindeki metin", s.memory_entries],
-    ["Çevirisi sorunlu bölüm", s.original_only],
+    [
+      "Çeviri belleğindeki metin",
+      panelCount("translations-panel", s.memory_entries),
+    ],
+    ["Çevirisi sorunlu bölüm", panelCount("review-panel", s.original_only)],
     [
       "Sonraki sorunlu çeviri denemesi",
       s.next_retry === 0
@@ -88,14 +109,6 @@ async function refresh() {
     ["İşlem", r.message],
   ]);
   el("retry-translations").hidden = !s.original_only;
-  const problemLabel = Array.from(el("health-list").querySelectorAll("dt")).find(n => n.textContent === "Çevirisi sorunlu bölüm");
-  if (problemLabel && s.original_only > 0) {
-    const open = document.createElement("button");
-    open.type = "button"; open.textContent = String(s.original_only);
-    open.setAttribute("aria-label", s.original_only + " sorunlu bölümü incele");
-    open.onclick = () => { el("review-panel").open = true; el("review-panel").scrollIntoView({block:"nearest"}); };
-    problemLabel.nextElementSibling.replaceChildren(open);
-  }
   const sources = { official: "Resmî bülten", press: "Başlık veya özet", body: "Makale gövdesi" };
   const failures = s.failures || [];
   el("failure-details").hidden = !failures.length;

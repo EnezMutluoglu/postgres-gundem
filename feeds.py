@@ -319,9 +319,11 @@ def security_index():
         if not ref:
             continue
         score = cells[3].find("a")
+        pr = re.search(r"\bPR:([NLH])\b", clean(cells[3].select_one(".cvssvector")))
         rows.append(
             dict(
                 cve=clean(ref),
+                pr=pr[1] if pr else "",
                 url=trusted(urljoin(PG, ref["href"])),
                 title=str(next(cells[4].stripped_strings)),
                 component=str(next(cells[3].stripped_strings)),
@@ -406,6 +408,7 @@ def advisory(info):
         bulletin=info["bulletin"],
         guidance_revision=hashlib.sha256(guidance.encode()).hexdigest(),
         score=info["score"],
+        pr=info.get("pr", ""),
         component=info["component"],
     )
 

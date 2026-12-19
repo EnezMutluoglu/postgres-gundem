@@ -56,7 +56,7 @@ def package(arch, engine, model, output):
         "licenses/NVIDIA-Open-Model-License.txt", "release/build-engine.sh", "release/package.py",
     )
     paths = {name: ROOT / name for name in required}
-    for name in ("dba_review.py", "upgrade_reports.py"):
+    for name in ("dba_review.py", "upgrade_reports.py", "service_reports.py", "service_feeds.py"):
         paths[name] = ROOT / name
     for directory, pattern in ((".", "catalog*.py"), (".", "distro_*.py"), ("distro_keys", "*"),
                                ("licenses", "*"), ("static", "**/*"), ("tests", "test_*.py"),

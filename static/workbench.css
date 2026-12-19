@@ -6,15 +6,11 @@
   flex-wrap: wrap;
   gap: 1rem;
 }
-.tools-nav,
 .tool-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 0.5rem 1rem;
   align-items: center;
-}
-.tools-nav a {
-  font-weight: 650;
 }
 .tool-panel {
   padding: clamp(1rem, 2.2vw, 1.7rem);

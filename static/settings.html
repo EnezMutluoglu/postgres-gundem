@@ -13,16 +13,16 @@
     <header class="mast">
       <div class="shell mast-inner">
         <a class="brand" href="/"
-          ><img
-            src="/static/elephant.png"
-            width="37"
-            height="38"
-            alt=""
-          />Postgres Gündem</a
+          ><img src="/static/elephant.png" alt="" width="37" height="38" /><span
+            >Postgres<span class="brand-light">Gündem</span></span
+          ></a
         >
         <nav aria-label="Ana menü">
-          <a href="/">Bülten</a><a href="/dis-basin">Dış basın</a
-          ><a class="active" href="/ayarlar">Ayarlar</a>
+          <a href="/">Bülten</a>
+          <a href="/dis-basin">Dış basın</a>
+          <a href="/cve">Güvenlik</a>
+          <a href="/profiller">Araçlar</a>
+          <a href="/ayarlar" aria-current="page">Ayarlar</a>
         </nav>
       </div>
     </header>
@@ -45,6 +45,17 @@
         <section class="card">
           <h2>Sistem durumu</h2>
           <dl id="health-list"></dl>
+          <details id="translations-panel" class="tool-panel">
+            <summary>Tamamlanan çeviriler</summary>
+            <p class="tool-status">Resmî metinler, dış basın başlıkları, özetler ve makale bölümleri çeviri belleğinde bir kez listelenir.</p>
+            <form id="translations-form" class="tool-actions" role="search">
+              <input id="translations-query" type="search" maxlength="180"
+                aria-label="Özgün veya Türkçe metinde ara" placeholder="Özgün veya Türkçe metinde ara" />
+              <button type="submit">Ara</button>
+            </form>
+            <p id="translations-state" class="tool-status" role="status"></p>
+            <div id="translations-list" class="tool-results"></div>
+          </details>
           <details id="failure-details" hidden><summary>Çeviri hatalarının dağılımı</summary>
             <dl id="failure-list"></dl>
           </details>

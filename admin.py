@@ -17,6 +17,9 @@ from urllib.request import urlopen
 from flask import abort, jsonify, request, session
 from werkzeug.security import check_password_hash
 
+from catalog import page_number, paging
+from news_search import fold
+
 
 def register(web, data, model, database, pending_count):
     version_file = Path(__file__).with_name("VERSION")
@@ -26,7 +29,7 @@ def register(web, data, model, database, pending_count):
     enabled = config.is_file()
     password = ""
     if enabled:
-        auth = json.loads(config.read_text())
+        auth = json.loads(config.read_bytes())
         web.secret_key = auth["secret"]
         password = auth["password"]
     web.config.update(
@@ -110,7 +113,7 @@ def register(web, data, model, database, pending_count):
 
     def release_status():
         try:
-            return json.loads((control / "status/status.json").read_text())
+            return json.loads((control / "status/status.json").read_bytes())
         except (OSError, ValueError):
             return dict(message="Sürüm bilgisi için Şimdi denetle’ye basın.")
 
@@ -163,6 +166,34 @@ def register(web, data, model, database, pending_count):
             free=shutil.disk_usage(data).free,
             release=release_status(),
         )
+
+    @web.get("/api/admin/ceviriler")
+    def completed_translations():
+        verify()
+        query = request.args.get("q", "").strip()
+        if len(query) > 180:
+            abort(400)
+        page, size = page_number(), 8
+        with database() as con:
+            con.execute("BEGIN")
+            source = " FROM translation_memory"
+            args = ()
+            if query:
+                con.create_function("fold", 1, fold)
+                source += (
+                    " WHERE instr(fold(original), ?1) OR instr(fold(translation), ?1)"
+                )
+                args = (fold(query),)
+            total = con.execute("SELECT count(*)" + source, args).fetchone()[0]
+            rows = con.execute(
+                "SELECT language,original,translation,saved_at"
+                + source
+                + " ORDER BY saved_at DESC,language,original LIMIT ? OFFSET ?",
+                (*args, size, (page - 1) * size),
+            )
+            return jsonify(
+                items=[dict(row) for row in rows], **paging(total, size, page)
+            )
 
     @web.post("/api/admin/retry-translations")
     def retry_translations():

@@ -56,19 +56,26 @@ def source_language(lang):
     return (lang or "und").lower().split("-")[0]
 
 
-def recover_v121(con, editorial):
-    # Keep retry history. A restart after this upgrade must respect the new backoff.
-    marker = "translation_recovery_v121"
-    if not con.execute(
-        "INSERT OR IGNORE INTO state VALUES(?, 'true')", (marker,)
-    ).rowcount:
-        return
+def sync_editorial(con, editorial):
+    # New releases add translations even to previously migrated databases.
+    reviewed = {
+        r[0]
+        for r in con.execute(
+            "SELECT DISTINCT original FROM translation_reviews WHERE language='en'"
+        )
+    }
     for source, translated in editorial.items():
+        if source in reviewed:
+            continue
         con.execute(
             """INSERT INTO translation_memory(language,original,translation) VALUES('en',?,?)
-               ON CONFLICT(language,original) DO UPDATE SET translation=excluded.translation
+               ON CONFLICT(language,original) DO UPDATE SET translation=excluded.translation,saved_at=NULL
                WHERE translation<>excluded.translation""",
             (source, translated),
+        )
+        con.execute(
+            "UPDATE texts SET translation=? WHERE original=? AND translation<>?",
+            (translated, source, translated),
         )
         if con.execute(
             "DELETE FROM translation_tasks WHERE kind='official' AND ref=?", (source,)
@@ -76,7 +83,11 @@ def recover_v121(con, editorial):
             con.execute(
                 "INSERT OR REPLACE INTO texts VALUES(?,?)", (source, translated)
             )
-    con.execute("UPDATE translation_tasks SET due=0 WHERE status='failed'")
+    # Keep the legacy retry migration one-shot, respecting subsequent backoff.
+    if con.execute(
+        "INSERT OR IGNORE INTO state VALUES('translation_recovery_v121','true')"
+    ).rowcount:
+        con.execute("UPDATE translation_tasks SET due=0 WHERE status='failed'")
 
 
 def import_existing(con, editorial):

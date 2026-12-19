@@ -1,3 +1,5 @@
-Eklentilerin proje sürümleri GitHub’ın herkese açık sürüm sayfalarından okunur. Önceki sürümde GitHub REST kotasına takılan proje kaynakları güncellemenin ardından sırayla yeniden denetlenir.
+PostgreSQL, Patroni, etcd, HAProxy, PgBouncer, Keepalived, pgBackRest ve pgBadger için yüksek ve kritik güvenlik duyurularını servis ve sürüme göre inceleyebilirsiniz. CVE mailleri ekranında seçilen duyurular için Türkçe taslak oluşturabilir, düzenleyebilir ve alıcısız .eml dosyası indirebilirsiniz.
 
-Proje GitHub’da henüz kararlı sürüm yayımlamamışsa Ayarlar’da bu durum gösterilir. PGXN dağıtım sürümü ve yayın geçmişi korunur. GitHub yayınının eklentiyle ilişkisi PGXN yayıncı kaydı üzerinden denetlenir.
+Ayarlar’da yönetici parolasıyla giriş yaptıktan sonra tamamlanan çevirileri özgün metin ve Türkçe karşılıklarıyla arayabilirsiniz. Önceden onaylanan çeviriler korunur. Üst menü tüm sayfalarda aynı sırada ve kaydırma sırasında görünür kalır.
+
+Yardımcı servis kayıtları NVD kapsamına bağlıdır. Dağıtımınızın geriye uyarladığı yamaları ve doğrulanmamış sürüm bilgilerini üreticinin duyurusundan kontrol edin.

@@ -639,7 +639,7 @@ async function load() {
 }
 document.addEventListener("click", (e) => {
   const n = e.target.closest(
-    "[data-item],[data-filter],[data-back],[data-archive],[data-nav]",
+    "[data-item],[data-filter],[data-back],[data-archive]",
   );
   if (!n) return;
   if (n.dataset.item) openItem(n.dataset.item);
@@ -647,10 +647,6 @@ document.addEventListener("click", (e) => {
     openArchive(activeArchive, n.dataset.filter);
   else if (n.dataset.back) openArchive(activeArchive, archiveFilter);
   else if (n.dataset.archive) openArchive(n.dataset.archive);
-  else if (n.dataset.nav)
-    document
-      .querySelectorAll("[data-nav]")
-      .forEach((a) => a.classList.toggle("active", a === n));
 });
 $("refresh").onclick = load;
 $("version").onchange = $("severity").onchange = () => {

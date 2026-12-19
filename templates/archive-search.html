@@ -2,7 +2,13 @@
 <html lang="tr"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>{{ doc.title if doc else "Haber arama" }} · Postgres Gündem</title>
 <link rel="icon" href="/static/elephant.png"><link rel="stylesheet" href="/static/app.css"><link rel="stylesheet" href="/static/press.css"></head>
-<body><header class="mast"><div class="shell mast-inner"><a class="brand" href="/"><img src="/static/elephant.png" alt="" width="37" height="38"><span>Postgres<span class="brand-light">Gündem</span></span></a><nav aria-label="Ana menü"><a href="/">Bülten</a><a href="/dis-basin">Dış basın</a><a href="/arama" class="active">Arama</a><a href="/ayarlar">Ayarlar</a></nav></div></header>
+<body><header class="mast"><div class="shell mast-inner"><a class="brand" href="/"><img src="/static/elephant.png" alt="" width="37" height="38"><span>Postgres<span class="brand-light">Gündem</span></span></a><nav aria-label="Ana menü">
+  <a href="/" aria-current="page">Bülten</a>
+  <a href="/dis-basin">Dış basın</a>
+  <a href="/cve">Güvenlik</a>
+  <a href="/profiller">Araçlar</a>
+  <a href="/ayarlar">Ayarlar</a>
+</nav></div></header>
 <main class="shell press archive-search">
 {% if doc %}
   <p><a href="{{ url_for('search',q=q,alan=kind,sayfa=page) }}">← Aramaya dön</a></p>

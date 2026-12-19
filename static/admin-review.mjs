@@ -218,6 +218,56 @@ function pagination(label, current, pages, choose) {
   }
   return nav;
 }
+
+const translations = byId("translations-panel");
+let translationGeneration = 0;
+async function loadTranslations(
+  page = 1,
+  q = byId("translations-query").value.trim(),
+) {
+  const id = ++translationGeneration,
+    state = byId("translations-state"),
+    list = byId("translations-list");
+  state.textContent = "Çeviriler okunuyor…";
+  list.replaceChildren();
+  try {
+    const data = await api("ceviriler?" + new URLSearchParams({ page, q }));
+    if (id !== translationGeneration) return;
+    state.textContent = data.total
+      ? data.total + " çeviri bulundu."
+      : "Bu aramayla eşleşen çeviri yok.";
+    for (const row of data.items) {
+      const pair = node("article", undefined, "diff-row"),
+        source = node("div"),
+        tr = node("div"),
+        original = node("p", row.original);
+      original.lang = row.language;
+      original.dir = "auto";
+      source.append(node("strong", "Özgün metin · " + row.language), original);
+      tr.append(node("strong", "Türkçe"), node("p", row.translation));
+      if (row.saved_at) tr.append(node("small", date(row.saved_at * 1000)));
+      pair.append(source, tr);
+      list.append(pair);
+    }
+    if (data.pages > 1)
+      list.append(
+        pagination("Sayfa", page, data.pages, (n) => {
+          loadTranslations(n, q);
+          translations.scrollIntoView({ block: "start" });
+        }),
+      );
+  } catch (err) {
+    if (id === translationGeneration) state.textContent = friendlyError(err);
+  }
+}
+translations.ontoggle = () => {
+  if (translations.open) loadTranslations();
+};
+byId("translations-form").onsubmit = (event) => {
+  event.preventDefault();
+  loadTranslations();
+};
+
 async function loadSources(
   note = "",
   page = 1,

@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="tr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>CVE raporları · Postgres Gündem</title>
+    <link rel="icon" href="/static/elephant.png" />
+    <link rel="stylesheet" href="/static/app.css" />
+    <link rel="stylesheet" href="/static/workbench.css" />
+    <link rel="stylesheet" href="/static/cve.css" />
+    <script type="module" src="/static/cve-ui.mjs"></script>
+  </head>
+  <body>
+    <header class="mast">
+      <div class="shell mast-inner">
+        <a class="brand" href="/"
+          ><img src="/static/elephant.png" alt="" width="37" height="38" /><span
+            >Postgres<span class="brand-light">Gündem</span></span
+          ></a
+        >
+        <nav aria-label="Ana menü">
+          <a href="/">Bülten</a>
+          <a href="/dis-basin">Dış basın</a>
+          <a href="/cve" aria-current="page">Güvenlik</a>
+          <a href="/profiller">Araçlar</a>
+          <a href="/ayarlar">Ayarlar</a>
+        </nav>
+      </div>
+    </header>
+    <main class="shell tools-main">
+      <div class="page-heading">
+        <div>
+          <div class="dateline">
+            PostgreSQL ve yardımcı servisler · CVSS 7,0 ve üzeri
+          </div>
+          <h1 id="page-title">CVE raporları<span>.</span></h1>
+        </div>
+        <nav class="cve-tabs" aria-label="Güvenlik">
+          <a id="reports" href="#raporlar">CVE kontrolleri</a>
+          <a id="mails" href="#mailler">CVE mailleri</a>
+        </nav>
+      </div>
+      <p id="loading" role="status">Güvenlik kayıtları okunuyor…</p>
+      <div class="cve-layout" id="workspace" hidden>
+        <aside class="card">
+          <h2>Servisler</h2>
+          <nav id="services" aria-label="Servise göre filtrele"></nav>
+        </aside>
+        <section class="card tool-panel">
+          <div class="tool-actions">
+            <h2 id="name"></h2>
+            <span id="count" role="status"></span>
+          </div>
+          <p class="tool-status" id="description"></p>
+          <p class="tool-note warn" id="warning" hidden></p>
+          <div class="tool-grid">
+            <label
+              >CVE veya metin ara
+              <input
+                type="search"
+                id="query"
+                placeholder="Örn. kimlik doğrulama"
+                maxlength="100"
+              />
+            </label>
+            <label
+              >Önem derecesi
+              <select id="severity">
+                <option value="">Yüksek ve kritik</option>
+                <option value="Kritik">Kritik (9,0–10)</option>
+                <option value="Yüksek">Yüksek (7,0–8,9)</option>
+              </select>
+            </label>
+            <label
+              >Sürüm
+              <input
+                id="version"
+                type="search"
+                list="versions"
+                maxlength="24"
+              />
+            </label>
+            <datalist id="versions"></datalist>
+          </div>
+          <p class="tool-note" id="series" hidden></p>
+          <div id="batch" hidden>
+            <p>
+              Alıcı eklenmez ve otomatik gönderim yapılmaz. Birden çok kaydı
+              aynı taslakta birleştirebilirsiniz.
+            </p>
+            <div class="tool-actions">
+              <label
+                ><input type="checkbox" id="all" /> Tüm sonuçları seç</label
+              >
+              <button class="tool-primary" id="compose" disabled>
+                Toplu taslak oluştur
+              </button>
+            </div>
+          </div>
+          <div id="results"></div>
+          <button id="more" class="more" hidden>
+            Daha fazla kayıt göster ↓
+          </button>
+        </section>
+      </div>
+      <p class="tool-status">
+        Sürüm eşleşmeleri ön kontrol içindir. Dağıtımın geriye uyarladığı
+        yamaları ve ilgili yapılandırma koşullarını kaynaktan doğrulayın.
+      </p>
+      <p class="tool-status">
+        Kaynaklar ·
+        <a href="https://www.postgresql.org/support/security/">PostgreSQL</a> ve
+        <a href="https://nvd.nist.gov/">NIST NVD</a>.
+        <span lang="en"
+          >This product uses data from the NVD API but is not endorsed or
+          certified by the NVD.</span
+        >
+      </p>
+    </main>
+    <dialog id="draft" aria-labelledby="draft-heading">
+      <div class="dialog-tools">
+        <strong id="draft-heading">E-posta taslağı</strong>
+        <button class="icon-button" id="close">Kapat</button>
+      </div>
+      <div class="tool-panel">
+        <p id="draft-warning" class="tool-note warn" hidden></p>
+        <label>Konu<input id="subject" maxlength="200" /></label>
+        <label>Mesaj<textarea id="body" rows="14"></textarea></label>
+        <div class="tool-actions">
+          <button class="tool-primary" id="copy">Taslağı kopyala</button>
+          <button class="tool-secondary" id="download">
+            E-posta indir (.eml)
+          </button>
+        </div>
+        <p role="status" class="tool-status" id="copy-state"></p>
+      </div>
+    </dialog>
+  </body>
+</html>

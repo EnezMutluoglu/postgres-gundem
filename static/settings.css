@@ -60,6 +60,10 @@
 .settings #notes {
   white-space: pre-wrap;
 }
+#translations-query {
+  flex: 1 1 16rem;
+  margin: 0;
+}
 .settings [hidden] {
   display: none;
 }

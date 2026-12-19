@@ -12,6 +12,7 @@
 !dba_review.py
 !catalog*.py
 !distro_*.py
+!service_*.py
 !distro_keys/
 !distro_keys/**
 !templates/

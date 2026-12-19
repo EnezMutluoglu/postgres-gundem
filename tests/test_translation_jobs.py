@@ -33,7 +33,7 @@ class TranslationQueueTests(unittest.TestCase):
                     ("press", "2", 1, 1, "retry", 345, "Geçici", 120),
                 ],
             )
-            tasks.recover_v121(con, {"Source": "Kaynak"})
+            tasks.sync_editorial(con, {"Source": "Kaynak"})
             self.assertEqual(
                 dict(con.execute("SELECT original,translation FROM texts")),
                 {
@@ -61,6 +61,29 @@ class TranslationQueueTests(unittest.TestCase):
                     "SELECT due FROM translation_tasks WHERE kind='body'"
                 ).fetchone()[0],
                 9999,
+            )
+
+    def test_existing_database_gets_new_editorial_text_but_keeps_admin_review(self):
+        with app.db() as con:
+            con.execute("INSERT INTO texts VALUES('New notice', 'Eski çeviri')")
+            con.execute(
+                "INSERT INTO translation_memory VALUES('en','Reviewed','Onaylı',123)"
+            )
+            con.execute("""INSERT INTO translation_reviews VALUES
+                        (1,'en','Reviewed','','Onaylı','','[]',123)""")
+            tasks.sync_editorial(
+                con, {"New notice": "Yeni duyuru", "Reviewed": "Başka"}
+            )
+            translations = dict(
+                con.execute("SELECT original,translation FROM translation_memory")
+            )
+            self.assertEqual(translations["Reviewed"], "Onaylı")
+            self.assertEqual(translations["New notice"], "Yeni duyuru")
+            self.assertEqual(
+                con.execute(
+                    "SELECT translation FROM texts WHERE original='New notice'"
+                ).fetchone()[0],
+                "Yeni duyuru",
             )
 
     def test_legacy_empty_translation_bad_input_and_restart(self):
