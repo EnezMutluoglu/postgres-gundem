@@ -353,12 +353,18 @@ class TerminologyTests(unittest.TestCase):
         ))
 
     def test_retry_must_keep_every_literal_once(self):
+        with patch.object(app, "model_text", return_value="[[T0], [[T1] sürümünü destekler."):
+            self.assertEqual(
+                app.masked_translation("Citus 14 supports Postgres 18."),
+                "Citus 14, Postgres 18 sürümünü destekler.",
+            )
         with patch.object(app, "model_text", return_value="[[T0]] ve [[T1]]") as model:
             self.assertEqual(app.masked_translation("Citus 14.0 and Postgres 18"), "Citus 14.0 ve Postgres 18")
             self.assertEqual(model.call_args.args[0], "[[T0]] and [[T1]]")
         with patch.object(app, "model_text", return_value="[[T0]'da arayın."):
             self.assertEqual(app.masked_translation("Search in value_b."), "value_b'da arayın.")
-        for raw in ("[[T0]] kaydı", "[[T0]] [[T0]] [[T1]]", "[[T0]] [[T1]] [[T22]]"):
+        for raw in ("[[T0]] kaydı", "[[T0]] [[T0]] [[T1]]", "[[T0]] [[T1]] [[T22]]",
+                    "[[T0] [[T1] [[T2]", "[[T0] [[T0]", "[[T0] [[T1]extra"):
             with (
                 patch.object(app, "model_text", return_value=raw),
                 self.assertRaises(ValueError),
@@ -368,6 +374,30 @@ class TerminologyTests(unittest.TestCase):
             self.assertEqual(
                 app.masked_translation("PostgreSQL 17.1 WAL"), "PostgreSQL 17.1 WAL"
             )
+
+    def test_descriptive_security_terms_cannot_justify_a_command(self):
+        self.assertTrue(app.reasons_supported(
+            "New capabilities for identity and network security.",
+            "Kimlik ve ağ güvenliği için yeni özellikler.",
+        ))
+        self.assertTrue(app.reasons_supported(
+            "Given the security relevance of this release, we made an exception.",
+            "Bu sürümün güvenlik açısından önemi nedeniyle istisna yaptık.",
+        ))
+        self.assertFalse(app.reasons_supported(
+            "Given the security relevance of this release, we made an exception.",
+            "Bu sürümün güvenlik açısından önemine rağmen istisna yaptık.",
+        ))
+        self.assertFalse(app.reasons_supported(
+            "Install the network security update.", "Ağ güvenliği için güncellemeyi kurun."
+        ))
+        self.assertFalse(app.reasons_supported(
+            "New features for network security. Restart the service.",
+            "Yeni ağ güvenliği özellikleri. Ağ güvenliği için hizmeti yeniden başlatın.",
+        ))
+        self.assertFalse(app.reasons_supported(
+            "Install this security-relevant fix.", "Güvenlik açısından yamayı kurun."
+        ))
 
     def test_security_measure_prefix_follows_the_source(self):
         source = "Take a full backup before applying the maintenance update."

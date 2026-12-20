@@ -396,6 +396,18 @@ class PressTests(unittest.TestCase):
         self.assertEqual(press.excerpt(long), "")
         self.assertEqual(list(press.body_chunks(long)), [(0, len(long))])
 
+    def test_archived_byline_stays_with_its_title(self):
+        self.assertEqual(
+            app.normalize_terms("COPY LATEST POSTS", "KOPY EN SON YAYILAR"),
+            "COPY SON YAZILAR",
+        )
+        with patch.object(app, "model_text", side_effect=["Yeni özellikler", "İndeksler"]) as model:
+            self.assertEqual(
+                app.press_translation("New features By Ada Stone Indexes By Sara Cole", "en", guided=True),
+                "Yeni özellikler (Ada Stone) İndeksler (Sara Cole)",
+            )
+            self.assertEqual([c.args[0] for c in model.call_args_list], ["New features", "Indexes"])
+
     def test_sentence_boundaries_preserve_abbreviations_and_release_items(self):
         text = "Use e.g. PostgreSQL 17.4. “Try it.” Try again."
         self.assertEqual(

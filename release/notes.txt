@@ -1,5 +1,5 @@
-Sayıların Türkçe yazımından, hız çarpanlarından ve teknik terimlerin çekiminden kaynaklanan yanlış uyarılar düzeltildi. Sürüm sırası, CVE numaraları, SQL ifadeleri ve olumsuz talimatlar denetlenmeye devam eder.
+v1.5.4’teki SQL ayrıştırma, sayı doğrulama ve kuyruk görünürlüğü iyileştirmelerini içerir. v1.5.3 üzerinden doğrudan yükseltebilirsiniz.
 
-Arşivde aynı paragrafta yer alan SQL betiklerini, sorgu planlarını, terminal çıktılarını ve açıklamaları ayırma kapsamı genişletildi. Art arda gelen CVE açıklamaları ayrı işlenir. 20 teknik metin için denetlenmiş Türkçe karşılık eklendi.
+Eski makale listelerinde yazar adları kendi başlıklarıyla tutulur. Modelin son köşeli parantezi eksik bıraktığı teknik terimler, her terim tam bir kez döndüyse geri yerleştirilir. Ağ güvenliğiyle ilgili özellik açıklamaları ve güvenlik nedeniyle alınan kararlar için ek anlam kontrolleri uygulanır.
 
-Ayarlar yeniden denenmeyi bekleyen sorunlu kayıt sayısını ve her kaydın son deneme zamanını gösterir. Güncelleme mevcut sorunlu kayıtları bir kez öne alır. Elle onaylanan çeviriler ve arşiv korunur. Otomatik doğrulanamayan metinler inceleme listesinde kalır.
+v1.5.4 kullananlarda yalnızca ilgili hatalar bir kez öne alınır. Daha eski sürümlerden geçişte önceki düzeltmeler de uygulanır. Elle onaylanan çeviriler korunur.

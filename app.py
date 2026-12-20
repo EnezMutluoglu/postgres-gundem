@@ -396,6 +396,18 @@ MOTIVE_PAIRS = (
 
 
 def reasons_supported(original, translation):
+    # These describe a feature or its importance, not a reason to execute a command.
+    if not SENTENCE_BREAK.search(original):
+        if re.search(r"\bfor (?:[\w-]+ ){0,5}network security\b", original, re.I):
+            translation = re.sub(
+                r"\bağ güvenliği için\b", "ağ güvenliğine yönelik", translation, flags=re.I
+            )
+        if re.match(r"Given the security relevance\b", original, re.I):
+            if re.search(r"\b(?:rağmen|karşın)\b", translation, re.I):
+                return False
+            translation = re.sub(
+                r"\bgüvenlik açısından (?=önem)", "", translation, flags=re.I
+            )
     security_reason = EN_SECURITY_REASON.search(original)
     translated_security = TR_SECURITY_REASON.search(translation)
     reason = TR_REASON.search(translation)
@@ -467,6 +479,10 @@ def normalize_translation(original, translation):
 
 
 def normalize_terms(original, translation):
+    if re.search(r"\bCOPY\b", original):
+        translation = re.sub(r"\bKOPY\b", "COPY", translation)
+    if "LATEST POSTS" in original:
+        translation = translation.replace("EN SON YAYILAR", "SON YAZILAR")
     # Keep the model's case endings. When both meanings occur, let the glossary retry
     # resolve the context instead of editing a potentially legitimate backup or main server.
     for source, competing, modifier, preferred in (
@@ -724,8 +740,8 @@ def masked_translation(original, *, source_lang="en", literal=False):
     result = model_text(
         masked, explicit_terms=True, literal=literal, source_lang=source_lang
     )
-    # Some Turkish inflections drop the second closing bracket before the apostrophe.
-    markers = re.compile(r"\[\[\s*T\s*(\d+)\s*\](?:\]|(?=['’]\w))")
+    # The model sometimes drops one closing bracket. Still require each index exactly once.
+    markers = re.compile(r"\[\[\s*T\s*(\d+)\s*\](?:\]|(?=\W|$))")
 
     def restore_token(match):
         index = int(match[1])
@@ -733,7 +749,9 @@ def masked_translation(original, *, source_lang="en", literal=False):
 
     restored = markers.sub(restore_token, result)
     tasks.candidate(original, restored)
-    if sorted(markers.findall(result)) != sorted(str(i) for i in range(len(values))):
+    if "[[T" in restored or sorted(markers.findall(result)) != sorted(
+        str(i) for i in range(len(values))
+    ):
         raise ValueError("Teknik terim çeviride korunmadı")
     return restored
 
@@ -864,6 +882,14 @@ def press_translation(original, language, *, guided=False):
             match[1], language, guided=guided
         )
     if guided:
+        # Flattened lists have a byline after each title. Keep it with that title.
+        if language == "en" and original.count(" By ") > 1:
+            parts = re.split(r" By ([A-Z][a-z]+ [A-Z][a-z]+)(?= [A-Z]|$)", original)
+            if len(parts) >= 5:
+                return " ".join(
+                    f"({part})" if i % 2 else press_translation(part.strip(), language, guided=True)
+                    for i, part in enumerate(parts) if part.strip()
+                )
         # Old body chunks still have their original SQLite offsets. Retry one
         # sentence at a time without invalidating successful neighbours.
         sentences = [s for s in community.PRESS_SENTENCE_END.split(original) if s]

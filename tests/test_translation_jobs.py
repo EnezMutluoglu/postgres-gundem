@@ -75,6 +75,27 @@ class TranslationQueueTests(unittest.TestCase):
                 con.execute("SELECT due FROM translation_tasks").fetchone()[0], 8888
             )
 
+    def test_context_retry_only_advances_related_failures_once(self):
+        with app.db() as con:
+            con.execute("DELETE FROM state WHERE key='translation_recovery_v155'")
+            for part, candidate in enumerate(("[[T0]", "Diğer")):
+                con.execute(
+                    "INSERT INTO translation_tasks VALUES('body','2',?,4,'failed',9999,'Hata',50)",
+                    (part,),
+                )
+                con.execute(
+                    "INSERT INTO translation_candidates VALUES('body','2',?,'demo',?)",
+                    (part, candidate),
+                )
+            tasks.sync_editorial(con, {})
+            self.assertEqual(
+                [r[0] for r in con.execute("SELECT due FROM translation_tasks ORDER BY part")],
+                [0, 9999],
+            )
+            con.execute("UPDATE translation_tasks SET due=1111")
+            tasks.sync_editorial(con, {})
+            self.assertEqual(con.execute("SELECT min(due) FROM translation_tasks").fetchone()[0], 1111)
+
     def test_unsplit_and_partly_translated_articles_count_once(self):
         with app.db() as con:
             body = "A full sentence. " * 80

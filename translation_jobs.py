@@ -94,6 +94,16 @@ def sync_editorial(con, editorial):
             "INSERT OR IGNORE INTO state VALUES(?,'true')", (marker,)
         ).rowcount:
             con.execute("UPDATE translation_tasks SET due=0 WHERE status='failed'")
+    if con.execute(
+        "INSERT OR IGNORE INTO state VALUES('translation_recovery_v155','true')"
+    ).rowcount:
+        con.execute(
+            """UPDATE translation_tasks SET due=0 WHERE status='failed' AND
+               (kind,ref,part) IN (SELECT kind,ref,part FROM translation_candidates
+               WHERE candidate LIKE '%[[T%' OR source LIKE '%network security%'
+                  OR source LIKE '%security relevan%' OR source LIKE '%security-relevan%'
+                  OR source LIKE '% By % By %')"""
+        )
 
 
 def import_existing(con, editorial):
