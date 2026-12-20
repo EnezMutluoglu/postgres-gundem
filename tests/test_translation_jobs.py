@@ -56,7 +56,7 @@ class TranslationQueueTests(unittest.TestCase):
 
     def test_recovery_retries_old_failures_once_without_resetting_attempts(self):
         with app.db() as con:
-            con.execute("DELETE FROM state WHERE key='translation_recovery_v154'")
+            con.execute("DELETE FROM state WHERE key='translation_recovery_v156'")
             con.execute(
                 "INSERT INTO translation_tasks VALUES('body','2',7,3,'failed',9999,'Hata',50)"
             )
@@ -74,6 +74,32 @@ class TranslationQueueTests(unittest.TestCase):
             self.assertEqual(
                 con.execute("SELECT due FROM translation_tasks").fetchone()[0], 8888
             )
+
+    def test_split_translation_keeps_instruction_alignment_after_restart(self):
+        source = "Use memory to size the index. Do not restart."
+        first = "İndeksi boyutlandırmak için belleği kullanın. Boyutu ölçün."
+        with patch.object(app, "model_text", side_effect=[first, "Yeniden başlatmayın."]):
+            result = app.translate(source, guided=True)
+        self.assertEqual(result, first + "\nYeniden başlatmayın.")
+        self.assertTrue(app.reasons_supported(source, result))
+        self.assertFalse(app.reasons_supported(source, first + "\nDenemek için yeniden başlatmayın."))
+        self.assertFalse(app.safe_instruction(source, first + "\nYeniden başlatın."))
+        with app.db() as con:
+            con.execute("INSERT INTO texts VALUES(?,?)", (source, result))
+        app.initialize()
+        with app.db() as con:
+            self.assertEqual(con.execute("SELECT translation FROM texts WHERE original=?", (source,)).fetchone()[0], result)
+
+    def test_rejected_combined_translation_records_the_entire_candidate(self):
+        source = "Use PostgreSQL 18. Check it."
+        result = "PostgreSQL 17 kullanın. Kontrol edin."
+        with app.db() as con:
+            con.execute("INSERT INTO translation_tasks VALUES('official',?,0,3,'failed',0,'',0)", (source,))
+        with patch.object(app, "translate", return_value=result):
+            app.translate_round()
+        with app.db() as con:
+            row = con.execute("SELECT source,candidate FROM translation_candidates").fetchone()
+            self.assertEqual(tuple(row), (source, result))
 
     def test_context_retry_only_advances_related_failures_once(self):
         with app.db() as con:

@@ -774,6 +774,24 @@ PRESS_LITERAL = re.compile(
     r"""
     ```(?:sql|postgresql|pgsql|psql)\b[\s\S]*?```
     |`(?i:SELECT|INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|WITH|EXPLAIN)\s+[^`\n]+`
+    |https?://[^\s<>"`]+
+    |\bpg_size_pretty\s*\(\s*pg_table_size\s*\(\s*'[^']+'\s*\)\s*\)\s*;
+    |\b\w+\s+═{3,}\s+\d+(?:\.\d+)?\s+(?:bytes|[kMGT]B)\b
+    |\bLOG:\s+(?:
+        checkpoint\s+starting:(?:\s+(?:shutdown|immediate|force|wait|time|wal)){1,6}
+        |checkpoint\s+complete:\s+wrote\s+\d+\s+buffers?\s+\([\d.]+%\);(?:\s+\[\.\.\.\])?
+        |received\s+(?:fast|smart|immediate)\s+shutdown\s+request
+        |aborting\s+any\s+active\s+transactions
+        |background\s+worker\s+"[^"\n]+"\s+\(PID\s+\d+\)\s+exited\s+with\s+exit\s+code\s+\d+
+        |shutting\s+down|database\s+system\s+is\s+shut\s+down
+    )|\bLOG:(?=\s*$)
+    # Archived format() examples can start inside a VALUES list and end mid-row.
+    |(?:'[^'\n]{1,80}'\s*\),\s*)?\(\s*'\|%\d+\$[-\d]*s\|'
+        [^;\n]{1,900}?\)\s+AS\s+\w+\(\w+(?:,\s*\w+)+\)
+    |\bformat\s+\w+(?:\s+arg\d+){2,8}\s+
+        [^\n;]{1,1200}?%\d+\$[sIL][^\n;]{1,600}?\[NULL\]\s+\[NULL\](?=\s+SELECT\b)
+    |\bSELECT\s+\w+\s+FROM\s+\w+\.\s*["«»]?\w+\s*["»]?\s+SELECT\s+%1\$I\s+FROM\s+%2\$I\.%3\$I
+        (?:\s+\w+){3}(?:\s*\|\s*\w+)?
     |\bADD\s+COLUMN\s+\.{2,3}(?!\w)
     |\bCREATE\s+(?:PUBLICATION\s+\w+\s+FOR\s+TABLE|SUBSCRIPTION\s+\w+\s+CONNECTION)
         \s+[^;\n]{1,1024};
@@ -921,7 +939,7 @@ def translate_gaps(source, spans, translate):
 
 PRESS_SENTENCE_END = re.compile(
     r"""(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)
-        (?<!\bvs\.)(?<!\betc\.)(?<=[.!?])\s+|(?<=[。！？])\s*
+        (?<!\bvs\.)(?<!\betc\.)(?<!\.\.\.)(?<=[.!?])\s+|(?<=[。！？])\s*
         |(?<=[.!?]["”’])\s+|\n\s*\n|\s+(?=(?:\#\d{3,}|[A-Z]{2,}-\d+)\s*,|CVE-\d{4}-\d+\s*:)""",
     re.VERBOSE | re.IGNORECASE,
 )

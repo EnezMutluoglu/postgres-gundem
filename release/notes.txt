@@ -1,5 +1,5 @@
-v1.5.4’teki SQL ayrıştırma, sayı doğrulama ve kuyruk görünürlüğü iyileştirmelerini içerir. v1.5.3 üzerinden doğrudan yükseltebilirsiniz.
+Uzun sürüm notlarında model bir cümleyi birden fazla Türkçe cümleye ayırdığında özgün cümleyle bağlantı korunur. Böylece panel yeniden başlatıldığında talimat ve gerekçe denetimleri aynı metin parçalarını karşılaştırır.
 
-Eski makale listelerinde yazar adları kendi başlıklarıyla tutulur. Modelin son köşeli parantezi eksik bıraktığı teknik terimler, her terim tam bir kez döndüyse geri yerleştirilir. Ağ güvenliğiyle ilgili özellik açıklamaları ve güvenlik nedeniyle alınan kararlar için ek anlam kontrolleri uygulanır.
+Tanınan PostgreSQL günlük satırları, format() örnekleri ve bağlantılar çeviriden ayrı tutulur. Saat dilimi adları, yıl ifadeleri ve AND-NOT işleci denetlenir. İnceleme ekranında birleşik talimat denetimi başarısız olursa önerinin tamamı gösterilir.
 
-v1.5.4 kullananlarda yalnızca ilgili hatalar bir kez öne alınır. Daha eski sürümlerden geçişte önceki düzeltmeler de uygulanır. Elle onaylanan çeviriler korunur.
+Yükseltmeden sonra sorunlu kayıtlar bir kez yeniden işlenir. Elle onaylanmış çeviriler ve mevcut makale bölümleri korunur. Veritabanını sıfırlamanız veya yeniden denemeyi elle başlatmanız gerekmez.

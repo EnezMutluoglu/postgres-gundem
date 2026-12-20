@@ -333,7 +333,7 @@ def terms_preserved(terms, translation):
     )
 
 
-SENTENCE_BREAK = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<=[.!?])\s+", re.I)
+SENTENCE_BREAK = re.compile(r"(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\.\.\.)(?<=[.!?])\s+", re.I)
 TR_REASON = re.compile(
     r"\b(?:amaçlı|amacıyla|amaçlarıyla|gerekçesiyle|gerekçeleriyle|nedeniyle|nedenleriyle|"
     r"sebebiyle|dolayı|çünkü|böylece|bu sayede|aksi (?:halde|takdirde)|"
@@ -349,7 +349,7 @@ EN_REASON = re.compile(
     r"mitigate|recover|fix|resolve|address|restore|reload|support|maintain|make|detect|"
     r"rename|mark|prove|access|free|invoke|remove|verify|store|add|persuade|compile|permit|"
     r"benefit from|guarantee|not generate|understand|load|call|calculate|compute|"
-    r"determine|warn|get|give|upgrade)|"
+    r"determine|warn|get|give|upgrade|size)|so (?:[\w-]+ ){1,3}do not need|"
     r"for (?:graceful (?:but fast )?server shutdown|[\w-]+ switchover)|"
     r"leading to|thus|since (?:the|this|it|they|we|you))\b|"
     r"^since [\w-]+ (?:will|can|does|was|has|is)\b|^(?:to \w+[^.!?]*|for [\w -]+),|"
@@ -364,7 +364,7 @@ TR_SECURITY_REASON = re.compile(
 )
 EN_INSTRUCTION = re.compile(
     r"(?:^|[,.!?]\s*)(?:(?:please|always|never|do not) )?(?:take|back up|apply|update|upgrade|"
-    r"install|run|restart|stop|start|check|verify|use|add|remove|set(?! of\b)|enable|disable|"
+    r"install|run|restart|stop|start|check(?!\()|verify(?!\()|use|add|remove|set(?! of\b)|enable|disable|"
     r"create|rebuild|reindex|execute|ensure|replace|restore|revoke|make sure)\b|"
     r"\b(?:must|should|needs? to|(?:is|are) required|we recommend)\b",
     re.IGNORECASE,
@@ -393,6 +393,15 @@ MOTIVE_PAIRS = (
         r"precaution|precautionary measure|just in case|to be safe|safety measure",
     ),
 )
+
+
+def translated_sentences(translation, count):
+    sentences = SENTENCE_BREAK.split(translation)
+    if len(sentences) != count:
+        lines = translation.splitlines()
+        if len(lines) == count and all(line.strip() for line in lines):
+            return lines
+    return sentences
 
 
 def reasons_supported(original, translation):
@@ -426,7 +435,7 @@ def reasons_supported(original, translation):
         return True
     sources = SENTENCE_BREAK.split(original)
     if len(sources) > 1:
-        targets = SENTENCE_BREAK.split(translation)
+        targets = translated_sentences(translation, len(sources))
         return len(sources) == len(targets) and all(
             reasons_supported(en, tr) for en, tr in zip(sources, targets)
         )
@@ -642,10 +651,12 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
 
 TECHNICAL = re.compile(
     r"(?<![a-zA-Z0-9_])(?:CVE-\d{4}-\d+|\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)+|"
+    r"(?:Africa|America|Antarctica|Arctic|Asia|Atlantic|Australia|Europe|Indian|Pacific)/(?:[\w+-]+/)*[\w+-]+|"
+    r"log_checkpoints\s*=\s*(?:on|off)|"
     r"[a-z][a-z\d]*_[a-z\d_]+|SET TRANSACTION ISOLATION LEVEL|PG(?=\s+\d)|(?i:PostgreSQL|Postgres|PL/pgSQL|WAL|VACUUM|REINDEX|REPACK|GiST|GIN|SQL Server|SQL|FDW|pgvector|libpq))(?![a-zA-Z0-9_])"
 )
 SQL_NEGATIONS = re.compile(
-    r"\b(?:IS NOT DISTINCT FROM|NULLS NOT DISTINCT|WHEN NOT MATCHED(?: BY (?:SOURCE|TARGET))?|NOT IN|"
+    r"\b(?:AND-NOT|IS NOT DISTINCT FROM|NULLS NOT DISTINCT|WHEN NOT MATCHED(?: BY (?:SOURCE|TARGET))?|NOT IN|"
     r"NOT(?= on nullable\b| operator\b)|NOT (?:NULL|DEFERRABLE|ENFORCED|EXISTS)|(?i:not-null))\b"
 )
 OPTION = re.compile(r"(?<![\w-])-{1,2}[a-zA-Z]\w*(?:-\w+)+\b")
@@ -660,6 +671,9 @@ MASKABLE = re.compile(
 
 
 def comparable_texts(source, target):
+    source = re.sub(r"\bPostgeSQL(?= \d+\b)", "PostgreSQL", source)
+    # In a time-zone history, post-1970 and 1970 sonrası refer to the same year.
+    source, target = (re.sub(r"\b(pre|post)-(?=[12]\d{3}\b)", r"\1 ", t) for t in (source, target))
     # Markdown can escape an underscore in a PostgreSQL identifier.
     source, target = (re.sub(r"(?<=\w)\\_(?=\w)", "_", t) for t in (source, target))
     # The letter following a speedup is a unit, not part of a version identifier.
@@ -708,13 +722,13 @@ def identifiers_preserved(source, target):
 
 
 def versions_preserved(source, target):
+    source, target = comparable_texts(source, target)
     major_reference = (
         r"\b(?:PostgreSQL|Postgres|PG)\s+(?:version\s+)?(\d{1,2})(?!\w|\.\d)"
     )
     majors = set(re.findall(major_reference, source, re.I))
     if majors and set(re.findall(major_reference, target, re.I)) - majors:
         return False
-    source, target = comparable_texts(source, target)
 
     def versions(text):
         return [
@@ -756,6 +770,15 @@ def masked_translation(original, *, source_lang="en", literal=False):
     return restored
 
 
+def translate_sentences(pieces, guided):
+    parts = [translate(p, guided=guided) for p in pieces]
+    result = " ".join(parts)
+    # Preserve alignment across restarts when a single source sentence became several.
+    if len(SENTENCE_BREAK.split(result)) != len(parts):
+        return "\n".join(" ".join(part.splitlines()) for part in parts)
+    return result
+
+
 def translate(original, *, guided=False):
     # A reviewed sentence may also occur inside a longer archived article.
     if original in EDITORIAL:
@@ -778,7 +801,7 @@ def translate(original, *, guided=False):
     if len(original) > 1000 or guided:
         pieces = SENTENCE_BREAK.split(original)
         if len(pieces) > 1:
-            return " ".join(translate(p, guided=guided) for p in pieces)
+            return translate_sentences(pieces, guided)
     terms = glossary_for(original)
     try:
         answer = (
@@ -821,7 +844,7 @@ def translate(original, *, guided=False):
     if not reasons_supported(original, result):
         pieces = SENTENCE_BREAK.split(original)
         if len(pieces) > 1:
-            return " ".join(translate(p, guided=guided) for p in pieces)
+            return translate_sentences(pieces, guided)
         raise ValueError("Çevirideki gerekçe kaynak cümleyle uyuşmuyor")
     if not safe_instruction(original, result):
         raise ValueError("Sürüm sırası veya talimatın anlamı doğrulanamadı")
@@ -844,6 +867,21 @@ def translated_roster(original):
     return "".join(labels.get(p, p) for p in parts)
 
 
+FR_PRESS = {
+    "Qui renvoi les données suivantes :": "Bu sorgu şu verileri döndürür:",
+    "avec quelques CVEs, et en francais :": "Duyuruda bazı CVE kayıtları da yer alıyor. Fransızca metin:",
+    "suivi de près par :": "Hemen ardından",
+    "quand on manipule des tables partitionnées ; Postgres Locks Explained : Les verrous par l'exemple, "
+    "pour bien comprendre les circonstances qui font que des requêtes peuvent être mise en attente ;":
+        "bölümlenmiş tablolarla çalışırken. Postgres kilitleri örneklerle anlatılıyor. "
+        "Hangi koşullarda sorguların beklemeye alınabileceğini görebilirsiniz.",
+    "Pour les applications qui lisent sur les standbys, PostgreSQL 19 ajoute une nouvelle possibilité "
+    "de gérer la cohérence « read-your-writes » grâce à la":
+        "PostgreSQL 19, yedek sunuculardan okuma yapan uygulamaların kendi yazdıkları verileri "
+        "okuyabilmesi için yeni bir tutarlılık seçeneği sunuyor.",
+}
+
+
 def press_translation(original, language, *, guided=False):
     if language == "en" and original in EDITORIAL:
         return EDITORIAL[original]
@@ -862,6 +900,15 @@ def press_translation(original, language, *, guided=False):
             raise ValueError("Kaynak dili belirlenemedi") from exc
     if language == "tr":
         return original
+    if language == "fr":
+        original = re.sub(r"\bPostgeSQL(?= \d+\b)", "PostgreSQL", original)
+        release = re.fullmatch(r"(.*)PostgreSQL ((?:\d+\.\d+, )+)and (\d+\.\d+) Released!", original)
+        if release and release[1].strip() in FR_PRESS:
+            return f"{FR_PRESS[release[1].strip()]} PostgreSQL {release[2][:-2]} ve {release[3]} yayımlandı!"
+        if original in FR_PRESS:
+            return FR_PRESS[original]
+        if re.fullmatch(r"et en fran[cç]ais\s*:", original, re.I):
+            return "ve Fransızcası:"
     if language == "fr" and (
         match := re.fullmatch(r"Sur (\w+_\w+)\s*,\s*(.+)", original)
     ):
@@ -1002,7 +1049,7 @@ def safe_instruction(source, target):
         return False
     sentences = SENTENCE_BREAK.split(source)
     if len(sentences) > 1:
-        translated = SENTENCE_BREAK.split(target)
+        translated = translated_sentences(target, len(sentences))
         if len(translated) == len(sentences):
             return all(
                 safe_instruction(en, tr) for en, tr in zip(sentences, translated)
@@ -1193,6 +1240,7 @@ def translate_round():
         def produce(attempt):
             result = translate(phrase, guided=attempt > 1)
             if not safe_instruction(phrase, result):
+                tasks.candidate(phrase, result)
                 raise ValueError("Sürüm sırası veya talimatın anlamı doğrulanamadı")
             return result
 

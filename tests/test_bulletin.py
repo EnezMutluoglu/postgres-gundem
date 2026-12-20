@@ -272,6 +272,12 @@ class TerminologyTests(unittest.TestCase):
     def test_product_names_version_direction_and_localized_threshold(self):
         cases = [
             ("30 000 rows", "30.000 satır", True),
+            ("post-1970 Europe/Kyiv", "1970 sonrası Europe/Kyiv", True),
+            ("post-1970 Europe/Kyiv", "1971 sonrası Europe/Kyiv", False),
+            ("post-1970 Europe/Kyiv", "1970 sonrası Avrupa/Kiev", False),
+            ("PostgeSQL 19", "PostgreSQL 19", True),
+            ("PostgeSQL 19", "PostgreSQL 18", False),
+            ("log_checkpoints = on", "log_checkpoints = off", False),
             ("200\u202f000 tables", "200000 tablo", True),
             ("100000x faster", "100.000 kat daha hızlı", True),
             ("112.7x faster", "112.7 kat daha hızlı", True),
@@ -319,6 +325,16 @@ class TerminologyTests(unittest.TestCase):
         self.assertEqual(app.glossary_for("See docs/reviews/patches/check.md"), [])
         self.assertTrue(app.glossary_for("Install these patches."))
         self.assertTrue(app.glossary_for("Check the isolation level."))
+
+    def test_function_names_and_set_operators_are_not_instructions(self):
+        self.assertTrue(app.reasons_supported("check() ran.", "check() denemek için çalıştı."))
+        self.assertFalse(app.reasons_supported("Check it.", "Denemek için kontrol edin."))
+        self.assertTrue(app.safe_instruction("Merge AND-NOT results.", "AND-NOT sonuçlarını birleştirin."))
+        self.assertFalse(app.safe_instruction("Merge AND-NOT results.", "AND sonuçlarını birleştirin."))
+        self.assertFalse(app.safe_instruction("Do not restart AND-NOT.", "AND-NOT işlemini yeniden başlatın."))
+        source = "Use ORDER BY <=> ... LIMIT. Then check."
+        for boundary in (app.SENTENCE_BREAK, app.community.PRESS_SENTENCE_END):
+            self.assertEqual(boundary.split(source), ["Use ORDER BY <=> ... LIMIT.", "Then check."])
 
     def test_parallel_build_is_not_a_cooling_fan(self):
         terms = app.glossary_for("Let it fan out.")

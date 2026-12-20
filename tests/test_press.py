@@ -316,6 +316,24 @@ class PressTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.press_translation("Utilisez NOT NULL.", "fr", guided=True)
 
+    def test_logs_format_output_and_links_keep_exact_literal_boundaries(self):
+        for literal in (
+            "pg_size_pretty(pg_table_size('t')); pg_size_pretty ═════ 10 MB",
+            "LOG: checkpoint starting: shutdown immediate LOG: checkpoint complete: wrote 10 buffers (0.1%); [...]",
+            'LOG: background worker "logical replication launcher" (PID 17) exited with exit code 1',
+            "('|%1$20s|', 'a', NULL) ) AS t(modele, arg1, arg2)",
+            "format modele arg1 arg2 A %1$s B [NULL] [NULL] SELECT a FROM t. »B » SELECT %1$I FROM %2$I.%3$I a t B",
+            "https://example.org/doc?q=PostgreSQL#section",
+        ):
+            with self.subTest(literal=literal), patch.object(app, "translate", return_value="Okuyun.") as model:
+                source = literal + " Read it."
+                self.assertEqual(app.press_translation(source, "en"), literal + " Okuyun.")
+                model.assert_called_once_with("Read it.", guided=False)
+                self.assertTrue(app.review_checks(source, "Okuyun.", "en"))
+        text = "suivi de près par : PostgreSQL 18.4, 17.10, and 16.14 Released!"
+        self.assertEqual(app.press_translation(text, "fr", guided=True),
+                         "Hemen ardından PostgreSQL 18.4, 17.10 ve 16.14 yayımlandı!")
+
     def test_sql_and_truncated_psql_header_bypass_the_model(self):
         query = (
             "SELECT ts, temp, lag(temp) OVER (ORDER BY ts) AS prev_respect, "
