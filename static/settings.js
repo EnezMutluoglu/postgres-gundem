@@ -83,7 +83,7 @@ async function refresh() {
       "Çeviri belleğindeki metin",
       panelCount("translations-panel", s.memory_entries),
     ],
-    ["Çevirisi sorunlu bölüm", panelCount("review-panel", s.original_only)],
+    ["İnceleme bekleyen çeviri", panelCount("review-panel", s.original_only)],
     [
       "Sonraki sorunlu çeviri denemesi",
       s.next_retry === 0
@@ -93,9 +93,12 @@ async function refresh() {
           : "—",
     ],
     [
-      "Son çeviri hatası",
+      "Son hata kaydı",
       s.translation_error
-        ? date(s.translation_error.time) + " · " + s.translation_error.message
+        ? date(s.translation_error.time) + " · " + s.translation_error.message +
+          (s.model && s.translation_error.message === "Yerel model yanıt vermedi."
+            ? " Model şu anda hazır."
+            : "")
         : "Kayıt yok",
     ],
     ["Son aylık arşiv", s.archive],

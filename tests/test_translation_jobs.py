@@ -1,3 +1,6 @@
+import io
+import json
+import os
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
 from threading import Barrier
@@ -18,6 +21,45 @@ class TranslationQueueTests(unittest.TestCase):
         data.start()
         self.addCleanup(data.stop)
         app.initialize()
+
+    def test_final_gemma_attempt_changes_prompt_and_resets_afterwards(self):
+        prompts = []
+
+        def respond(req, **kwargs):
+            prompts.append(json.loads(req.data)["prompt"])
+            return io.BytesIO(b'{"content":"Kontrol edin."}')
+
+        with (
+            patch.dict(os.environ, GUNDEM_TRANSLATOR="gemma"),
+            patch.object(app, "urlopen", side_effect=respond),
+        ):
+            for attempt in (2, 3):
+                with tasks.deadline(20, attempt):
+                    app.translate("Check it.", guided=True)
+            app.translate("Check it.", guided=True)
+        self.assertNotEqual(prompts[0], prompts[1])
+        self.assertEqual(prompts[0], prompts[2])
+
+    def test_recovery_retries_old_failures_once_without_resetting_attempts(self):
+        with app.db() as con:
+            con.execute("DELETE FROM state WHERE key='translation_recovery_v152'")
+            con.execute(
+                "INSERT INTO translation_tasks VALUES('body','2',7,3,'failed',9999,'Hata',50)"
+            )
+            tasks.sync_editorial(con, {})
+            self.assertEqual(
+                tuple(
+                    con.execute(
+                        "SELECT attempts,status,due FROM translation_tasks"
+                    ).fetchone()
+                ),
+                (3, "failed", 0),
+            )
+            con.execute("UPDATE translation_tasks SET due=8888")
+            tasks.sync_editorial(con, {})
+            self.assertEqual(
+                con.execute("SELECT due FROM translation_tasks").fetchone()[0], 8888
+            )
 
     def test_unsplit_and_partly_translated_articles_count_once(self):
         with app.db() as con:

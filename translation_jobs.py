@@ -83,11 +83,12 @@ def sync_editorial(con, editorial):
             con.execute(
                 "INSERT OR REPLACE INTO texts VALUES(?,?)", (source, translated)
             )
-    # Keep the legacy retry migration one-shot, respecting subsequent backoff.
-    if con.execute(
-        "INSERT OR IGNORE INTO state VALUES('translation_recovery_v121','true')"
-    ).rowcount:
-        con.execute("UPDATE translation_tasks SET due=0 WHERE status='failed'")
+    # Try the new translation strategy once on existing failures, not on each boot.
+    for marker in ("translation_recovery_v121", "translation_recovery_v152"):
+        if con.execute(
+            "INSERT OR IGNORE INTO state VALUES(?,'true')", (marker,)
+        ).rowcount:
+            con.execute("UPDATE translation_tasks SET due=0 WHERE status='failed'")
 
 
 def import_existing(con, editorial):
@@ -125,12 +126,18 @@ def available(url):
 
 
 @contextmanager
-def deadline(seconds):
+def deadline(seconds, attempt=1):
     LOCAL.until = time.monotonic() + seconds
+    LOCAL.attempt = attempt
     try:
         yield
     finally:
         del LOCAL.until
+        del LOCAL.attempt
+
+
+def recovery_attempt():
+    return getattr(LOCAL, "attempt", 1) >= LIMIT
 
 
 def timeout(default):
@@ -183,7 +190,7 @@ def translate_field(db, key, memory_key, produce, commit, health, seconds):
         )
     LOCAL.proposal = None
     try:
-        with deadline(seconds):
+        with deadline(seconds, attempt):
             result = produce(attempt)
     except Exception as exc:
         transport = isinstance(exc, OSError) and not (

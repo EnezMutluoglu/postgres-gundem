@@ -1,7 +1,5 @@
-CVE raporlarında ve mail taslaklarında CVE kaydına, güvenlik duyurusuna ve varsa yama bilgisine doğrudan ulaşabilirsiniz. HAProxy, etcd, Keepalived ve PgBouncer için 24 duyurunun sürüm bilgileri gözden geçirildi. Aynı seride doğrulanmış yama bulunmayan, desteği bitmiş HAProxy sürümleri için desteklenen bir seriye geçiş öneriliyor.
+Çeviri motoru son denemede farklı bir talimat kullanıyor. NOT NULL, NOT IN, NOT EXISTS gibi SQL ifadeleri ve komut satırı seçenekleri için koruma güçlendirildi. Makalelerdeki sayısal psql sonuçları ile bazı sorgu parçaları özgün biçimlerinde tutuluyor.
 
-Red Hat yayın dizininde bulunmayan VEX belgeleri Ayarlar’da ayrı gösteriliyor ve her gün yeniden kontrol ediliyor. Belgenin bulunmaması, RHEL paketinin güvenli olduğu anlamına gelmez.
+Güncelleme sonrasında daha önce doğrulanamayan bölümler bir kez yeniden deneme sırasına alınır. Elle onaylanmış çeviriler korunur. Hâlâ doğrulanamayan bölümler özgün dilinde kalır ve Ayarlar ekranında incelenebilir.
 
-Ayarlar’da toplam çeviri kuyruğunu ve dış basında bekleyen başlık, özet ve makale bölümlerini görebilirsiniz. Katalog güncellemelerinde eşzamanlı veritabanı erişimi düzeltildi.
-
-İlk kurulumda yönetici parolanızı terminalde belirleyin. Güncelleme mevcut parolanızı korur.
+Ayarlar ekranında modelin güncel durumunu, son hata kaydını ve inceleme sırasında eksik kalan SQL ifadelerini görebilirsiniz.

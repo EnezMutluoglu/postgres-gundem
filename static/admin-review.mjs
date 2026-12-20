@@ -20,7 +20,7 @@ const kindNames = {
   press: "Başlık veya özet",
 };
 function failureText(checks, reason) {
-  return (checks?.length ? checks : [reason]).filter(Boolean).join(" · ");
+  return [...new Set([reason, ...(checks || [])].filter(Boolean))].join(" · ");
 }
 function markedText(text, checks) {
   const paragraph = node("p");

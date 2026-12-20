@@ -340,14 +340,15 @@ TR_REASON = re.compile(
     re.IGNORECASE,
 )
 EN_REASON = re.compile(
-    r"\b(?:because|due to|owing to|in order to|so (?:that|as to|the|it|they|future)|as a precaution|"
+    r"\b(?:because|due to|owing to|in order to|so (?:that|as to|the|it|they|future|[\w-]+ can)|as a precaution|"
     r"thereby|therefore|otherwise|in case|as a safeguard|this (?:prevents|allows|ensures)|"
     r"as a .{0,32}?measure|for (?:[\w-]+ ){0,3}(?:reasons?|purposes?)|for \w+ing|"
     r"to (?:avoid|prevent|protect|preserve|ensure|allow|enable|keep|reduce|improve|"
     r"mitigate|recover|fix|resolve|address|restore|reload|support|maintain|make|detect|"
     r"rename|mark|prove|access|free|invoke|remove|verify|store|add|persuade|compile|permit)|"
     r"leading to|thus|since (?:the|this|it|they|we|you))\b|"
-    r"^since [\w-]+ (?:will|can|does|was|has|is)\b|^(?:to \w+[^.!?]*|for [\w -]+),",
+    r"^since [\w-]+ (?:will|can|does|was|has|is)\b|^(?:to \w+[^.!?]*|for [\w -]+),|"
+    r"^to use [\w .+-]+ (?:is|are) required\b",
     re.IGNORECASE,
 )
 TR_SECURITY_REASON = re.compile(
@@ -495,7 +496,14 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
             "database administrator. Preserve versions, commands, negations and all "
             "conditions. Use only reasons explicitly given. Reply with only the translation."
         )
-        if source_lang != "en":
+        # Greedy decoding repeats the same error on identical retry prompts.
+        if tasks.recovery_attempt():
+            instruction = (
+                f"Translate from {source_lang} to Turkish (tr). Return only the Turkish text. "
+                "Keep all SQL syntax, product names, numbers, conditions and negations. "
+                "Do not add explanations."
+            )
+        elif source_lang != "en":
             instruction = instruction.replace(
                 "from English",
                 f"from the source language (language code: {source_lang})",
@@ -507,12 +515,18 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
                 "\nKeep each numbered placeholder such as [[T0]] exactly once. "
                 "It stands for a literal identifier or number. Never expand or omit it."
             )
-        if explicit_terms or literal:
+        if literal and tasks.recovery_attempt():
+            instruction += (
+                "\nTranslate literally, without paraphrasing or adding a reason."
+            )
+        elif explicit_terms or literal:
             instruction += (
                 "\nUse the given Turkish terms with natural inflection. "
                 "Translate an imperative as a polite imperative. Translate 'commit' "
                 "in its database sense. Never insert a precaution or purpose."
             )
+            if literal:
+                instruction += "\nRetain the original sentence structure and SQL keywords verbatim."
         prompt = (
             "<start_of_turn>user\n"
             + instruction
@@ -606,6 +620,14 @@ TECHNICAL = re.compile(
     r"(?<![a-zA-Z0-9_])(?:CVE-\d{4}-\d+|\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)+|"
     r"[a-z][a-z\d]*_[a-z\d_]+|SET TRANSACTION ISOLATION LEVEL|PG(?=\s+\d)|(?i:PostgreSQL|Postgres|PL/pgSQL|WAL|VACUUM|REINDEX|REPACK|GiST|GIN|SQL Server|SQL|FDW|pgvector|libpq))(?![a-zA-Z0-9_])"
 )
+SQL_NEGATIONS = re.compile(
+    r"\b(?:IS NOT DISTINCT FROM|WHEN NOT MATCHED(?: BY (?:SOURCE|TARGET))?|NOT IN|"
+    r"NOT(?= on nullable\b| operator\b)|NOT (?:NULL|DEFERRABLE|ENFORCED|EXISTS)|(?i:not-null))\b"
+)
+OPTION = re.compile(r"(?<![\w-])-{1,2}[a-zA-Z]\w*(?:-\w+)+\b")
+MASKABLE = re.compile(
+    "|".join((OPTION.pattern, SQL_NEGATIONS.pattern, TECHNICAL.pattern))
+)
 
 
 def comparable_texts(source, target):
@@ -637,7 +659,11 @@ def identifiers_preserved(source, target):
         )
 
     source, target = comparable_texts(source, target)
-    return identifiers(source) == identifiers(target)
+    return (
+        identifiers(source) == identifiers(target)
+        and sorted(OPTION.findall(source)) == sorted(OPTION.findall(target))
+        and not any(missing_sql_negations(source, target))
+    )
 
 
 def versions_preserved(source, target):
@@ -669,7 +695,7 @@ def masked_translation(original, *, source_lang="en", literal=False):
         values.append(match[0])
         return f"[[T{len(values) - 1}]]"
 
-    masked = TECHNICAL.sub(mark, original)
+    masked = MASKABLE.sub(mark, original)
     result = model_text(
         masked, explicit_terms=True, literal=literal, source_lang=source_lang
     )
@@ -687,6 +713,9 @@ def masked_translation(original, *, source_lang="en", literal=False):
 
 
 def translate(original, *, guided=False):
+    # A reviewed sentence may also occur inside a longer archived article.
+    if original in EDITORIAL:
+        return EDITORIAL[original]
     upgrade = re.fullmatch(
         r"Upgrade from (\d+(?:\.\d+)+) to (\d+(?:\.\d+)+)\.", original
     )
@@ -717,20 +746,21 @@ def translate(original, *, guided=False):
         original, result
     )
     reasons_ok = reasons_supported(original, result)
+    safe = safe_instruction(original, result)
     if (
         result
         and identifiers_ok
         and terms_preserved(terms, result)
         and reasons_ok
-        and safe_instruction(original, result)
+        and safe
     ):
         return result
     if result and not identifiers_ok:
         result = masked_translation(original, literal=not reasons_ok)
-    elif reasons_ok and safe_instruction(original, result):
+    elif reasons_ok and safe:
         result = model_text(original, explicit_terms=True)
     else:
-        result = model_text(original, explicit_terms=True, literal=True)
+        result = model_text(original, explicit_terms=True, literal=not guided)
     result = normalize_translation(original, result)
     tasks.candidate(original, result)
     if not identifiers_preserved(original, result) or not versions_preserved(
@@ -759,7 +789,12 @@ PRODUCT_RELEASE = re.compile(
 # complete SQL statements with an unambiguous opener and PostgreSQL plan records.
 PRESS_LITERAL = re.compile(
     r"""
-    (?i:\b(?:CREATE\s+TABLE\s+[\w.]+\s*\(
+    # Flattened psql numeric output, including empty cells. Stop before the prose.
+    (?:\b[a-z_]\w*;\s+)?\b(?:[a-zA-Z_]\w*\s*\|\s*){1,24}[a-zA-Z_]\w*\s+
+        [-=]{3,}(?:\+[-=]{2,})+\s+
+        -?\d+(?:\.\d+)?\s*\|[\d\s|.-]*\|\s*-?\d+(?:\.\d+)?(?![\w.])
+    |\b(?:[a-z_]\w*\.)?[a-z_]\w*\s+IS\s+(?:NOT\s+)?NULL\s*;
+    |(?i:\b(?:CREATE\s+TABLE\s+[\w.]+\s*\(
         |INSERT\s+INTO\s+[\w.]+\s*(?:\(|VALUES\s*\()
         |SELECT\s+(?:[\w.]+\s*\(|\w+(?:\s*,\s*\w+)+\s+FROM\s+\w+))
         (?:(?![.!?]\s)[^;!?]){0,2048}\)\s*;)
@@ -913,7 +948,8 @@ def pending_count(con):
         for s in text_fields(json.loads(raw))
     }
     originals.update(
-        r[0] for r in con.execute("SELECT json_extract(data,'$.title') FROM service_cves")
+        r[0]
+        for r in con.execute("SELECT json_extract(data,'$.title') FROM service_cves")
     )
     done = {
         r[0] for r in con.execute("SELECT original FROM texts WHERE translation <> ''")
@@ -930,14 +966,18 @@ def pending_count(con):
     return len(originals - done - fallback - EDITORIAL.keys())
 
 
-SQL_NEGATIONS = re.compile(
-    r"\b(?:IS NOT DISTINCT FROM|WHEN NOT MATCHED(?: BY (?:SOURCE|TARGET))?|NOT IN|"
-    r"NOT(?= on nullable\b| operator\b)|NOT (?:NULL|DEFERRABLE|ENFORCED)|(?i:not-null))\b"
-)
 TR_NEGATIVE = (
     r"m[ae](?:y[ıi]n|m[ae]l[ıi]|m[ae][ks]|d[ıi]|m[ıi]ş|y[ae]n|y[ae]c[ae][kğ]|s[ae]|d[ae]n|z)"
     r"|m[ıiuü]yor"
 )
+
+
+def missing_sql_negations(source, target):
+    for match in SQL_NEGATIONS.finditer(source):
+        literal = match[0].upper().replace("-", " ")
+        pattern = r"\b" + re.escape(literal).replace(r"\ ", r"[ -]+") + r"\b"
+        if not re.search(pattern, target, re.I):
+            yield literal
 
 
 def safe_instruction(source, target):
@@ -953,13 +993,14 @@ def safe_instruction(source, target):
             )
     # SQL tokens and quoted diagnostics carry their own negation. A matching literal
     # in the translation does not need a second negative verb in the surrounding prose.
-    for match in SQL_NEGATIONS.finditer(source):
-        literal = match[0].upper().replace("-", " ")
-        pattern = r"\b" + re.escape(literal).replace(r"\ ", r"[ -]+") + r"\b"
-        if not re.search(pattern, target, re.I):
-            return False
+    if any(missing_sql_negations(source, target)):
+        return False
 
-    prose = SQL_NEGATIONS.sub("", source)
+    if sorted(OPTION.findall(source)) != sorted(OPTION.findall(target)):
+        return False
+    prose = SQL_NEGATIONS.sub("", OPTION.sub("", source))
+    if re.search(r"\bfarklı(?:dır)?\b", target, re.I):
+        prose = re.sub(r"\b(?:is|are) not the same as\b", "", prose, flags=re.I)
     for quoted in re.findall(r'["“]([^"“”]+)["”]', prose):
         if quoted in target:
             prose = prose.replace('"' + quoted + '"', "").replace(
@@ -1037,8 +1078,8 @@ def review_checks(original, target, lang):
         left, right = comparable_texts(original, target)
         from collections import Counter
 
-        src = Counter(TECHNICAL.findall(left))
-        dst = Counter(TECHNICAL.findall(right))
+        src = Counter(TECHNICAL.findall(left) + OPTION.findall(left))
+        dst = Counter(TECHNICAL.findall(right) + OPTION.findall(right))
         for prefix, tokens in (("Eksik", src - dst), ("Eklenen", dst - src)):
             if tokens:
                 issues.append(
@@ -1049,13 +1090,16 @@ def review_checks(original, target, lang):
             "Sürüm veya sayı sırası uyuşmuyor: "
             + " → ".join(re.findall(r"\d+(?:\.\d+)*", original))
         )
+    missing = list(dict.fromkeys(missing_sql_negations(original, target)))
+    if missing:
+        issues.append("Korunmayan SQL ifadesi: " + ", ".join(missing))
     if lang == "en":
         for phrase, turkish, pat in glossary_for(original):
             if not terms_preserved([(phrase, turkish, pat)], target):
                 issues.append(f"Terim: {phrase} → {turkish}")
         if not reasons_supported(original, target):
             issues.append("Talimatın gerekçesini kaynak cümleyle karşılaştırın.")
-        if not safe_instruction(original, target):
+        if not missing and not safe_instruction(original, target):
             issues.append(
                 "Koşulu, olumsuzluğu ve işlem sırasını kaynak cümleyle karşılaştırın."
             )

@@ -7,7 +7,7 @@
     <link rel="stylesheet" href="/static/app.css" />
     <link rel="stylesheet" href="/static/settings.css" />
     <link rel="stylesheet" href="/static/workbench.css" />
-    <script defer src="/static/settings.js"></script>
+    <script defer src="/static/settings.js?v=1.5.2"></script>
   </head>
   <body>
     <header class="mast">
@@ -60,6 +60,7 @@
             <dl id="failure-list"></dl>
           </details>
           <details id="review-panel" class="tool-panel"><summary>Sorunlu çevirileri incele</summary>
+            <p class="tool-status">Üç denemede doğrulanamayan bölümler özgün dilinde kalır. Panel bu bölümleri haftalık olarak yeniden dener. Onayladığınız düzeltmeler korunur.</p>
             <p id="review-state" class="tool-status" role="status"></p><div id="review-work"></div>
             <div class="tool-pagination"><button type="button" id="review-prev">Önceki</button><span id="review-page"></span><button type="button" id="review-next">Sonraki</button></div>
           </details>
@@ -82,6 +83,6 @@
         <button id="logout">Oturumu kapat</button>
       </div>
     </main>
-    <script type="module" src="/static/admin-review.mjs"></script>
+    <script type="module" src="/static/admin-review.mjs?v=1.5.2"></script>
   </body>
 </html>

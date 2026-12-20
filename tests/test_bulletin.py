@@ -139,6 +139,58 @@ class PersistenceTests(unittest.TestCase):
 
 
 class TerminologyTests(unittest.TestCase):
+    def test_sql_and_options_survive_retry_without_licensing_negated_actions(self):
+        source = "Keep NOT NULL and -if-not-exists."
+        bad = "NULL ve -if-not-exists korunsun."
+        self.assertFalse(app.safe_instruction(source, bad))
+        self.assertTrue(
+            any("NOT NULL" in s for s in app.review_checks(source, bad, "en"))
+        )
+        with patch.object(
+            app, "model_text", side_effect=[bad, "[[T0]] ve [[T1]] korunsun."]
+        ) as model:
+            self.assertEqual(
+                app.translate(source), "NOT NULL ve -if-not-exists korunsun."
+            )
+            self.assertEqual(model.call_args.args[0], "Keep [[T0]] and [[T1]].")
+        self.assertFalse(app.identifiers_preserved(source, "NOT NULL ve -if-exists"))
+        self.assertFalse(
+            app.safe_instruction(
+                "Do not run this with -if-not-exists.", "-if-not-exists ile çalıştırın."
+            )
+        )
+        self.assertFalse(
+            app.safe_instruction("Use IF NOT EXISTS.", "IF EXISTS kullanın.")
+        )
+
+    def test_requirement_purpose_and_invented_precautions(self):
+        self.assertTrue(
+            app.safe_instruction(
+                "Monitoring is not the same as analysis.", "İzleme analizden farklıdır."
+            )
+        )
+        self.assertFalse(
+            app.safe_instruction(
+                "Do not restart with a different version.",
+                "Farklı sürümle yeniden başlatın.",
+            )
+        )
+        self.assertTrue(
+            app.reasons_supported(
+                "Use the option so LTO can optimize calls.",
+                "LTO’nun çağrıları iyileştirebilmesi için bu seçeneği kullanın.",
+            )
+        )
+        source = "To use the extension GDAL 3+ is required."
+        self.assertTrue(
+            app.reasons_supported(
+                source, "Eklentiyi kullanmak için GDAL 3 veya üzeri gerekir."
+            )
+        )
+        self.assertFalse(
+            app.reasons_supported(source, "Veri kaybını önlemek için GDAL 3 gerekir.")
+        )
+
     def test_sql_negation_is_preserved_as_syntax(self):
         samples = [
             (

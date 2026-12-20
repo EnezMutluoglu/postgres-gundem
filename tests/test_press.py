@@ -253,6 +253,39 @@ class PressTests(unittest.TestCase):
             app.translated_roster("Speakers: database engineers and their guests")
         )
 
+    def test_psql_results_and_null_predicates_are_not_translated_as_prose(self):
+        table = (
+            "ts | temp | prev_temp | running_sum ----+------+-----------+------------- "
+            "1 | 20 | | 20 2 | | 20 | 20 3 | 22 | | 42"
+        )
+        for literal in [
+            table,
+            "readings; " + table,
+            "d.product_id IS NULL;",
+            "foo IS NOT NULL;",
+        ]:
+            with patch.object(app, "translate", return_value="Sonucu okuyun.") as model:
+                self.assertEqual(
+                    app.press_translation(
+                        literal + " Read the result.", "en", guided=True
+                    ),
+                    literal + " Sonucu okuyun.",
+                )
+                model.assert_called_once_with("Read the result.", guided=True)
+        with patch.object(app, "model_text", return_value="NULL kullanın."):
+            with self.assertRaises(ValueError):
+                app.press_translation("Utilisez NOT NULL.", "fr", guided=True)
+
+    def test_reviewed_sentence_reused_within_an_archived_chunk(self):
+        source = "The unofficial subtitle of this post could be: why NOT NULL constraints are serious business."
+        with patch.object(app, "model_text", return_value="Örneği okuyun.") as model:
+            result = app.press_translation(
+                "Read the example. " + source, "en", guided=True
+            )
+        self.assertIn("gayriresmî", result)
+        self.assertIn("NOT NULL", result)
+        self.assertEqual(model.call_count, 1)
+
     def test_body_sentence_boundaries_and_in_place_guided_retry(self):
         for source, limit in [
             ("First. Second sentence. Last two.", 18),
