@@ -271,6 +271,19 @@ class TerminologyTests(unittest.TestCase):
 
     def test_product_names_version_direction_and_localized_threshold(self):
         cases = [
+            ("30 000 rows", "30.000 satır", True),
+            ("200\u202f000 tables", "200000 tablo", True),
+            ("100000x faster", "100.000 kat daha hızlı", True),
+            ("112.7x faster", "112.7 kat daha hızlı", True),
+            ("496k clones", "496.000 klon", True),
+            ("496k clones", "496 klon", False),
+            ("30 000 rows", "30.001 satır", False),
+            ("30 000 rows", "satır", False),
+            ("30 000 rows", "30.000 ve 30.000 satır", False),
+            ("Postgres 17.4, 30000 rows", "Postgres 17.5, 30.000 satır", False),
+            ("CVE-2026-12345", "CVE-2026-12346", False),
+            ("Install FDWs", "FDW’leri kurun", True),
+            ("Install FDWs", "Kurun", False),
             (
                 "Postgres 17 uses 14,653 labels.",
                 "PostgreSQL 17, 14.653 etiket kullanır.",
@@ -303,18 +316,57 @@ class TerminologyTests(unittest.TestCase):
                     ok,
                 )
         self.assertEqual(app.glossary_for("Run SET TRANSACTION ISOLATION LEVEL."), [])
+        self.assertEqual(app.glossary_for("See docs/reviews/patches/check.md"), [])
+        self.assertTrue(app.glossary_for("Install these patches."))
         self.assertTrue(app.glossary_for("Check the isolation level."))
 
+    def test_parallel_build_is_not_a_cooling_fan(self):
+        terms = app.glossary_for("Let it fan out.")
+        self.assertFalse(app.terms_preserved(terms, "Fanını çalıştırın."))
+        self.assertTrue(app.terms_preserved(terms, "İşi paralel olarak yürütün."))
+
+    def test_negative_phrases_do_not_override_prohibited_actions(self):
+        self.assertTrue(app.reasons_supported(
+            "set of PostgreSQL functions to manage blocks in memory",
+            "Bellekteki blokları yönetmek için PostgreSQL işlevleri",
+        ))
+        self.assertFalse(app.reasons_supported(
+            "Set the limit.", "Veri kaybını önlemek için sınırı ayarlayın."
+        ))
+        self.assertEqual(
+            app.normalize_terms("Use superuser privileges.", "Sistem yöneticisi (superuser) yetkisi kullanın."),
+            "Süper kullanıcı yetkisi kullanın.",
+        )
+        self.assertTrue(app.safe_instruction("You do not need it.", "Buna gerek yok."))
+        self.assertTrue(app.safe_instruction(
+            "It does not necessarily scale.", "Ölçeklenmeyebilir."
+        ))
+        self.assertFalse(app.safe_instruction(
+            "You do not need it. Do not restart.", "Buna gerek yok. Yeniden başlatın."
+        ))
+        self.assertFalse(app.safe_instruction("Use NULLS NOT DISTINCT.", "NULLS DISTINCT kullanın."))
+        self.assertTrue(app.reasons_supported(
+            "Use SQL to determine the version.", "Sürümü belirlemek için SQL kullanın."
+        ))
+        self.assertFalse(app.reasons_supported(
+            "Use SQL to determine the version.", "Güvenlik amacıyla SQL kullanın."
+        ))
+
     def test_retry_must_keep_every_literal_once(self):
+        with patch.object(app, "model_text", return_value="[[T0]] ve [[T1]]") as model:
+            self.assertEqual(app.masked_translation("Citus 14.0 and Postgres 18"), "Citus 14.0 ve Postgres 18")
+            self.assertEqual(model.call_args.args[0], "[[T0]] and [[T1]]")
+        with patch.object(app, "model_text", return_value="[[T0]'da arayın."):
+            self.assertEqual(app.masked_translation("Search in value_b."), "value_b'da arayın.")
         for raw in ("[[T0]] kaydı", "[[T0]] [[T0]] [[T1]]", "[[T0]] [[T1]] [[T22]]"):
             with (
                 patch.object(app, "model_text", return_value=raw),
                 self.assertRaises(ValueError),
             ):
-                app.masked_translation("PostgreSQL 17.1")
+                app.masked_translation("PostgreSQL 17.1 WAL")
         with patch.object(app, "model_text", return_value="[[ T0 ]] [[T 1]]"):
             self.assertEqual(
-                app.masked_translation("PostgreSQL 17.1"), "PostgreSQL 17.1"
+                app.masked_translation("PostgreSQL 17.1 WAL"), "PostgreSQL 17.1 WAL"
             )
 
     def test_security_measure_prefix_follows_the_source(self):

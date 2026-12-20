@@ -86,8 +86,8 @@ async function refresh() {
     ["İnceleme bekleyen çeviri", panelCount("review-panel", s.original_only)],
     [
       "Sonraki sorunlu çeviri denemesi",
-      s.next_retry === 0
-        ? "Sıraya alındı"
+      s.retry_ready
+        ? s.retry_ready + " kayıt sırada"
         : s.next_retry
           ? date(s.next_retry * 1000)
           : "—",

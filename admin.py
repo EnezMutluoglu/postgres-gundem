@@ -148,11 +148,16 @@ def register(web, data, model, database, pending_count):
                 ]
                 fallback = sum(row["count"] for row in failures)
                 next_retry = min((row["due"] for row in failures), default=None)
+                retry_ready = con.execute(
+                    "SELECT count(*) FROM translation_tasks WHERE status='failed' AND due<=?",
+                    (int(time.time()),),
+                ).fetchone()[0]
         except (OSError, sqlite3.Error, ValueError):
             database_ok = False
             last = err = queue = fallback = next_retry = memory_entries = None
             press = {}
             failures = []
+            retry_ready = None
         archives = sorted((data / "arsiv").glob("gundem-????-??.sqlite.gz"))
         return jsonify(
             version=version,
@@ -165,6 +170,7 @@ def register(web, data, model, database, pending_count):
             original_only=fallback,
             failures=failures,
             next_retry=next_retry,
+            retry_ready=retry_ready,
             memory_entries=memory_entries,
             translation_error=json.loads(err[0]) if err else None,
             archive=archives[-1].name if archives else None,

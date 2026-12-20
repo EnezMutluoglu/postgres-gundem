@@ -88,6 +88,7 @@ def sync_editorial(con, editorial):
         "translation_recovery_v121",
         "translation_recovery_v152",
         "translation_recovery_v153",
+        "translation_recovery_v154",
     ):
         if con.execute(
             "INSERT OR IGNORE INTO state VALUES(?,'true')", (marker,)

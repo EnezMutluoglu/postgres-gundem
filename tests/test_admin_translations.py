@@ -59,6 +59,14 @@ class AdminTranslations(unittest.TestCase):
                 status["press_pending"], {"titles": 1, "excerpts": 1, "parts": 1}
             )
             self.assertEqual(status["total_pending"], 4)
+            with app.db() as con:
+                con.executemany(
+                    "INSERT INTO translation_tasks VALUES('official',?,0,3,'failed',?,'Hata',1)",
+                    [("Ready", 0), ("Later", 9999999999)],
+                )
+            status = client.get("/api/admin/status").json
+            self.assertEqual(status["original_only"], 2)
+            self.assertEqual(status["retry_ready"], 1)
             while community.translate_one(app.db, lambda text, lang: pairs[text]):
                 pass
             self.assertEqual(client.get("/api/admin/status").json["total_pending"], 1)

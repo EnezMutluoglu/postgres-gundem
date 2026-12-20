@@ -90,6 +90,14 @@ function rowEditor(row) {
       );
     const side = node("div", undefined, "tool-grid wide");
     side.append(original, candidate);
+    if (row.checked_at)
+      d.append(
+        node(
+          "p",
+          "Son deneme · " + new Date(row.checked_at * 1000).toLocaleString("tr-TR"),
+          "tool-note",
+        ),
+      );
     d.append(side);
     d.append(
       node(

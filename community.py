@@ -774,6 +774,39 @@ PRESS_LITERAL = re.compile(
     r"""
     ```(?:sql|postgresql|pgsql|psql)\b[\s\S]*?```
     |`(?i:SELECT|INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|WITH|EXPLAIN)\s+[^`\n]+`
+    |\bADD\s+COLUMN\s+\.{2,3}(?!\w)
+    |\bCREATE\s+(?:PUBLICATION\s+\w+\s+FOR\s+TABLE|SUBSCRIPTION\s+\w+\s+CONNECTION)
+        \s+[^;\n]{1,1024};
+    |\bsynchronous_standby_names\s*=\s*(?:ANY|FIRST)\s+\d+\s*\([^)]+\)\s*;
+    # Older feeds flattened the script, prompt and output into one paragraph.
+    |--\s+[\w.-]+\.sql\s+(?=(?:CONNECT\b|DO\s+\$|\\\s*(?:pset|set)\b))
+        [^\n]{1,8192}?(?:;\s*(?:/\s*)?(?:QUIT\s*)?)(?=\s*\$\s+(?:psql|sqlplus)\b)
+    |\$\s+(?:psql\s+-f|sqlplus\s+-S)\s+[\w./@-]+(?:\s+@[\w.-]+)?
+        (?:\s+(?:\\\s+\$\s+)?(?:-v\s+\w+\s*=\s*)?'?\d[\d-]*'?)*
+    |(?:psql:[\w.-]+\.sql:\d+:\s+NOTICE:\s+)?(?:Total\s+amount|Performance\s+score):\s+[\d.]+
+    |(?:old\s+\d+:\s+[^\n]{1,200}?\s+new\s+\d+:\s+[^\n]{1,200}?\s+)?
+        [A-Z_]{2,}\s+-{4,}\s+[\d.]+
+    |--\s+INSERT\s+\d+\s+\d+
+    |--\s+(?:\w+\s*\|\s*)+\w+\s+--\s+[-+]{5,}
+        (?:\s+--\s+[\w.-]+(?:\s*\|\s*(?:\d{4}-\d\d-\d\d\s+[\d:.]+|[\w.-]+)){1,24})+
+    |\bQUERY\s+PLAN\s+(?:\d+\s+)?-{5,}\s+(?=[^\n]{0,256}\(cost=)
+        [^\n]{1,8192}?Execution\s+Time:\s*[\d.]+\s+ms
+    |\b\w+\s*=[\x23>]\s+(?=(?i:set|explain|select|show|analyze)\b)[^;\n]{1,2048};
+    |\bINFO\s*:\s+analyzing\s+"[^"]+"\s+INFO\s*:\s+"[^"]+"\s*:\s+scanned
+        [\d\s,;a-z]{1,240}\s+estimated\s+total\s+rows\s+ANALYZE\b
+    |\boom-kill:constraint=\S+,pid=\d+,uid=\d+\b
+    |\[[\w.-]+\]\s+host=\S+(?:\s+(?:port|dbname|user|password|sslmode)=\S+)+
+    |\b(?:pg_dump|pg_restore)\s+(?:\^\s+)?(?:
+        (?:--[\w-]+(?:=(?:"[^"]*"|'[^']*'|\S+))?|-[hpUfdnF]\s+(?:"[^"]*"|\S+))
+        (?:\s+\^)?(?:\s+(?=-)|(?=\s|$)))+(?:\s+"[^"]+")?
+    |\$\s+fisher\s+install\s+\S+\s+fisher\s+install\s+version\b[^\n]{1,1024}?Updated\s+\d+\s+plugin/s
+    |\$\s+dbvr\s+datasource\s+(?:create(?:\s+--[\w-]+=\S+)+\s+[\w-]+|list\s+ID\s+NAME\s+DRIVER(?:\s+[\w-]+){3})
+    |\bREINDEX\s+(?:INDEX|TABLE)\s+(?:CONCURRENTLY\s+)?[\w.]+\s*;
+    |\b(?:VACUUM|ANALYZE)\s+(?:\(\s*ANALYZE\s*\)\s+)?ONLY\s+[\w.]+\s*;
+    |\bWHERE\s+NOT\s+EXISTS\s*\(\s*\.{3}\s*\)
+    |\b(?:\d+\s+)?\w+\s*\|\s*(?:integer|text|jsonb|timestamp(?:\s+without\s+time\s+zone)?)\s*\|\s*\|\s*\|
+    |\b(?:\w+\s*\|\s*){1,20}\w+\s+\d+\s+[-+]{5,}\s+
+        (?:\d+\s+)?(?:[\w.-]+(?:\s+[KMGT]B)?\s*\|\s*)+[\w.-]+(?:\s+[KMGT]B)?\b
     |\bCREATE\s+\[\s*UNIQUE\s*\]\s+INDEX\s+\[\s*CONCURRENTLY\s*\]
         [^;]{1,1024}?\[\s*WHERE\s+\w+\s*\]
     |\bCREATE\s+TABLE\s+table_name\s+\(\s*\.\.\.\s*\)\s+\[\s*PARTITION\s+BY
@@ -784,7 +817,7 @@ PRESS_LITERAL = re.compile(
     |\bERROR:\s+[^;\n]{1,180}?\(SQLSTATE\s+[0-9A-Z]{5}\)
     |(?P<statement>(?i:\b(?:
     (?:EXPLAIN\s+(?:\([^)]{1,160}\)\s+|ANALYZE\s+)?)?SELECT\s+
-      (?=(?:DISTINCT\s+)?(?:[*'"$\d(]|[\w.]+(?:\s*(?:\(|,|::|;)|\s+(?:FROM|AS)\b)))
+      (?=(?:DISTINCT\s+)?(?:[*'"$\d(]|[\w.]+(?:\s*(?:\(|,|::|;|\.\s+\w)|\s+(?:FROM|AS)\b)))
     |WITH\s+(?:RECURSIVE\s+)?\w+\s+AS\s*\(
     |(?:INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\s+(?=[\w"])
     |UPDATE\s+(?=(?:[\w.]+|"[^"]+")\s+SET\s+)
@@ -792,7 +825,7 @@ PRESS_LITERAL = re.compile(
     |CREATE\s+(?:OR\s+REPLACE\s+|TEMP(?:ORARY)?\s+|UNIQUE\s+)?
         (?:TABLE|INDEX|VIEW|FUNCTION|PROCEDURE|TRIGGER|EXTENSION|SCHEMA|DATABASE|ROLE|TYPE)\s+
         (?=(?:IF\s+NOT\s+EXISTS\s+)?(?:\w+\s*\.\s*)?(?:[\w.]+|"[^"]+")\s*
-        (?:[(;]|\b(?:ON|AS|WITH|PARTITION|BEFORE|AFTER|DEFAULT|INSTEAD|AUTHORIZATION)\b))
+        (?:[(;]|(?:\d+\s+)?\b(?:ON|AS|WITH|PARTITION|BEFORE|AFTER|DEFAULT|INSTEAD|AUTHORIZATION)\b))
     |ALTER\s+(?:TABLE|INDEX|VIEW|FUNCTION|PROCEDURE|EXTENSION|SCHEMA|DATABASE|ROLE|TYPE)\s+
         (?=(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:[\w.]+|"[^"]+")\s+
         (?:ADD|ALTER|DROP|RENAME|UPDATE|SET|RESET|OWNER|ENABLE|DISABLE|ATTACH|DETACH|MERGE|SPLIT|VALIDATE)\b)
@@ -889,7 +922,7 @@ def translate_gaps(source, spans, translate):
 PRESS_SENTENCE_END = re.compile(
     r"""(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)
         (?<!\bvs\.)(?<!\betc\.)(?<=[.!?])\s+|(?<=[。！？])\s*
-        |(?<=[.!?]["”’])\s+|\n\s*\n|\s+(?=(?:\#\d{3,}|[A-Z]{2,}-\d+)\s*,)""",
+        |(?<=[.!?]["”’])\s+|\n\s*\n|\s+(?=(?:\#\d{3,}|[A-Z]{2,}-\d+)\s*,|CVE-\d{4}-\d+\s*:)""",
     re.VERBOSE | re.IGNORECASE,
 )
 

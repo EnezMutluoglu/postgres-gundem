@@ -56,7 +56,7 @@ class TranslationQueueTests(unittest.TestCase):
 
     def test_recovery_retries_old_failures_once_without_resetting_attempts(self):
         with app.db() as con:
-            con.execute("DELETE FROM state WHERE key='translation_recovery_v153'")
+            con.execute("DELETE FROM state WHERE key='translation_recovery_v154'")
             con.execute(
                 "INSERT INTO translation_tasks VALUES('body','2',7,3,'failed',9999,'Hata',50)"
             )

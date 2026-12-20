@@ -1,5 +1,5 @@
-Yeni makalelerde kod blokları, tanınan SQL sorguları ve psql çıktıları özgün biçimleriyle saklanır. Çeviri modeli açıklamaları işler. Paragraf, cümle ve sürüm notu sınırları dikkate alınır.
+Sayıların Türkçe yazımından, hız çarpanlarından ve teknik terimlerin çekiminden kaynaklanan yanlış uyarılar düzeltildi. Sürüm sırası, CVE numaraları, SQL ifadeleri ve olumsuz talimatlar denetlenmeye devam eder.
 
-SQLite ilk açılışta bölüm türünü kaydetmeye başlar. Mevcut arşiv, bölüm konumları ve elle onaylanmış çeviriler korunur. Veritabanını yeniden kurmanız gerekmez.
+Arşivde aynı paragrafta yer alan SQL betiklerini, sorgu planlarını, terminal çıktılarını ve açıklamaları ayırma kapsamı genişletildi. Art arda gelen CVE açıklamaları ayrı işlenir. 20 teknik metin için denetlenmiş Türkçe karşılık eklendi.
 
-Başarısız bölümler yükseltmeden sonra bir kez yeniden sıraya alınır. Eski bölümlerin ortasında kesilen sorgular için kaynak makale de kontrol edilir. Doğrulanamayan kayıtlar Ayarlar ekranında incelemeye açık kalır.
+Ayarlar yeniden denenmeyi bekleyen sorunlu kayıt sayısını ve her kaydın son deneme zamanını gösterir. Güncelleme mevcut sorunlu kayıtları bir kez öne alır. Elle onaylanan çeviriler ve arşiv korunur. Otomatik doğrulanamayan metinler inceleme listesinde kalır.

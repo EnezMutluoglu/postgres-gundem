@@ -147,6 +147,12 @@ class PressTests(unittest.TestCase):
         )
 
     def test_multilingual_version_check(self):
+        with patch.object(app, "model_text", return_value="en iyi planı seçer.") as model:
+            self.assertEqual(
+                app.press_translation("Sur valeur_b , il choisira le meilleur plan.", "fr", guided=True),
+                "valeur_b için en iyi planı seçer.",
+            )
+            self.assertEqual(model.call_args.args[0], "il choisira le meilleur plan.")
         with patch.object(
             app, "model_text", return_value="PostgreSQL 17.2 yayımlandı."
         ):
@@ -221,6 +227,40 @@ class PressTests(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 app.press_translation(source, "en")
+
+    def test_archived_commands_logs_and_plans_leave_following_prose(self):
+        literals = [
+            "ADD COLUMN ..",
+            "REINDEX INDEX test_idx ;",
+            "CREATE PUBLICATION pubs FOR TABLE ONLY accounts;",
+            "CREATE SUBSCRIPTION sub CONNECTION 'dbname=db' PUBLICATION pubs;",
+            "synchronous_standby_names = FIRST 2(node1,node2);",
+            "postgres =# SHOW default_statistics_target ;",
+            "CREATE TABLE foo 2 WITH ( fillfactor = 80 ) AS 3 SELECT * 4 FROM bar ;",
+            "QUERY PLAN 2 --------- 3 Seq Scan (cost=0.00..23.00) 4 Execution Time: 1.5 ms",
+            "oom-kill:constraint=CONSTRAINT_MEMCG,task=postgres,pid=42,uid=26",
+            "pg_dump ^ --format=plain ^ --no-owner ^ --file=\"dump.sql\"",
+            'pg_restore -h localhost -p 5432 -U "admin" -d "my_db" "dump.backup"',
+            "[local] host=localhost port=5432 dbname=db",
+            "-- output.sql DO $$ BEGIN PERFORM 1; END; $$; $ psql -f output.sql",
+            "-- demo.sql CONNECT user DEF id = '&1' SELECT 1; QUIT $ sqlplus -S /nolog @demo.sql 20",
+            "-- id | created_at -- ----+----- -- 1 | 2025-06-04 00:00:00",
+            "table_size | toast_size 8 -----+----- 9 70 GB | 33 GB",
+            "WHERE NOT EXISTS (...)",
+            "VACUUM ( ANALYZE ) ONLY metrics ;",
+        ]
+        for literal in literals:
+            with self.subTest(literal=literal), patch.object(
+                app, "model_text", return_value="Sonucu okuyun."
+            ) as model:
+                self.assertEqual(
+                    app.press_translation(literal + " Read it.", "en", guided=True),
+                    literal + " Sonucu okuyun.",
+                )
+                self.assertEqual([c.args[0] for c in model.call_args_list], ["Read it."])
+        self.assertFalse(list(press.literal_spans("Select an option. Use pg_dump carefully.")))
+        self.assertEqual(press.PRESS_SENTENCE_END.split("CVE-2026-1234 : A CVE-2026-4567 : B"),
+                         ["CVE-2026-1234 : A", "CVE-2026-4567 : B"])
 
     def test_mixed_plan_sql_and_prose_from_archived_chunks(self):
         plan = (
