@@ -21,6 +21,8 @@ CREATE TRIGGER IF NOT EXISTS news_press_translation AFTER UPDATE OF title_tr,exc
   INSERT OR IGNORE INTO news_dirty VALUES(-NEW.id); END;
 CREATE TRIGGER IF NOT EXISTS news_body_translation AFTER UPDATE OF translation ON press_parts BEGIN
   INSERT OR IGNORE INTO news_dirty VALUES(-NEW.revision); END;
+CREATE TRIGGER IF NOT EXISTS news_body_literal AFTER INSERT ON press_parts WHEN NEW.translation IS NOT NULL BEGIN
+  INSERT OR IGNORE INTO news_dirty VALUES(-NEW.revision); END;
 CREATE TRIGGER IF NOT EXISTS news_text_insert AFTER INSERT ON texts BEGIN
   INSERT OR IGNORE INTO news_dirty SELECT doc FROM news_phrases WHERE phrase=NEW.original; END;
 CREATE TRIGGER IF NOT EXISTS news_text_update AFTER UPDATE OF translation ON texts BEGIN

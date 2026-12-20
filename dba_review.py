@@ -102,7 +102,8 @@ def approve(con, item, value, reason, checks):
     con.create_function("strip_fragment", 1, str.strip)
     parts = con.execute(
         """SELECT r.id,p.pos,r.lang FROM press_parts p JOIN press_revisions r
-            ON r.id=p.revision WHERE strip_fragment(substr(r.original,p.pos+1,p.length))=?""",
+            ON r.id=p.revision WHERE p.part_kind<>'literal'
+            AND strip_fragment(substr(r.original,p.pos+1,p.length))=?""",
         (original,),
     )
     for revision, pos, declared in parts.fetchall():

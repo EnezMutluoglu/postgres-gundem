@@ -345,7 +345,8 @@ EN_REASON = re.compile(
     r"as a .{0,32}?measure|for (?:[\w-]+ ){0,3}(?:reasons?|purposes?)|for \w+ing|"
     r"to (?:avoid|prevent|protect|preserve|ensure|allow|enable|keep|reduce|improve|"
     r"mitigate|recover|fix|resolve|address|restore|reload|support|maintain|make|detect|"
-    r"rename|mark|prove|access|free|invoke|remove|verify|store|add|persuade|compile|permit)|"
+    r"rename|mark|prove|access|free|invoke|remove|verify|store|add|persuade|compile|permit|"
+    r"benefit from|guarantee|not generate)|"
     r"leading to|thus|since (?:the|this|it|they|we|you))\b|"
     r"^since [\w-]+ (?:will|can|does|was|has|is)\b|^(?:to \w+[^.!?]*|for [\w -]+),|"
     r"^to use [\w .+-]+ (?:is|are) required\b",
@@ -499,9 +500,9 @@ def model_text(original, *, explicit_terms=False, literal=False, source_lang="en
         # Greedy decoding repeats the same error on identical retry prompts.
         if tasks.recovery_attempt():
             instruction = (
-                f"Translate from {source_lang} to Turkish (tr). Return only the Turkish text. "
-                "Keep all SQL syntax, product names, numbers, conditions and negations. "
-                "Do not add explanations."
+                f"Translate this {source_lang} PostgreSQL passage into Turkish (tr). "
+                "Keep every identifier, option, diagnostic, number and version verbatim. "
+                "Preserve conditions and negations. Give only the translation, no new reasons."
             )
         elif source_lang != "en":
             instruction = instruction.replace(
@@ -631,6 +632,8 @@ MASKABLE = re.compile(
 
 
 def comparable_texts(source, target):
+    # Markdown can escape an underscore in a PostgreSQL identifier.
+    source, target = (re.sub(r"(?<=\w)\\_(?=\w)", "_", t) for t in (source, target))
     # A localized thousands separator must not turn a source quantity into an extra version.
     for number in set(
         re.findall(r"(?<![\w.,])\d{1,3}(?:,\d{3})+(?![\w,]|\.\d)", source)
@@ -716,6 +719,11 @@ def translate(original, *, guided=False):
     # A reviewed sentence may also occur inside a longer archived article.
     if original in EDITORIAL:
         return EDITORIAL[original]
+    spans = list(community.literal_spans(original))
+    if spans:
+        return community.translate_gaps(
+            original, spans, lambda gap: translate(gap, guided=guided)
+        )
     upgrade = re.fullmatch(
         r"Upgrade from (\d+(?:\.\d+)+) to (\d+(?:\.\d+)+)\.", original
     )
@@ -785,35 +793,6 @@ PRODUCT_RELEASE = re.compile(
     re.I,
 )
 
-# Old RSS bodies flattened code blocks and prose into one field. Recognize only
-# complete SQL statements with an unambiguous opener and PostgreSQL plan records.
-PRESS_LITERAL = re.compile(
-    r"""
-    # Flattened psql numeric output, including empty cells. Stop before the prose.
-    (?:\b[a-z_]\w*;\s+)?\b(?:[a-zA-Z_]\w*\s*\|\s*){1,24}[a-zA-Z_]\w*\s+
-        [-=]{3,}(?:\+[-=]{2,})+\s+
-        -?\d+(?:\.\d+)?\s*\|[\d\s|.-]*\|\s*-?\d+(?:\.\d+)?(?![\w.])
-    |\b(?:[a-z_]\w*\.)?[a-z_]\w*\s+IS\s+(?:NOT\s+)?NULL\s*;
-    |(?i:\b(?:CREATE\s+TABLE\s+[\w.]+\s*\(
-        |INSERT\s+INTO\s+[\w.]+\s*(?:\(|VALUES\s*\()
-        |SELECT\s+(?:[\w.]+\s*\(|\w+(?:\s*,\s*\w+)+\s+FROM\s+\w+))
-        (?:(?![.!?]\s)[^;!?]){0,2048}\)\s*;)
-    |\((?:cost|actual\s+time)=[\d.]+(?:\s+(?:rows|width|loops)=[\d.]+)*(?:\)|(?=\s*$))
-    |\brows=[\d.]+\s+loops=\d+\)
-    |(?:Index|Recheck)\s+Cond:\s*\((?:[^()]|\([^()]*\))*\)
-    |Index\s+Searches:\s*\d+
-    |Heap\s+Blocks:\s*(?:exact|lossy)=\d+
-    |(?:Planning:\s*)?Buffers:\s+(?:shared|local|temp)(?:\s+(?:hit|read|dirtied|written)=\d+)+
-    |(?:Execution|Planning)\s+Time:\s*[\d.]+\s+ms
-    |->\s*Bitmap(?:And|Or|\s+(?:Index|Heap)\s+Scan\s+on\s+[\w.]+(?:\s+\w+(?=\s+\())?)
-    |\b(?:relid|schemaname|pg_\w+|\d{3,})\s*\|(?:\s*[\w.-]*\s*\|)+
-        (?:\s*(?:\d+|\w+_\w+)\b)?
-    |[-=]{3,}(?:\+[-=]{2,})+|\(\d+\s+rows?\)
-""",
-    re.X,
-)
-
-
 def translated_roster(original):
     labels = {"Speakers:": "Konuşmacılar:", "Volunteers:": "Gönüllüler:"}
     parts = re.split(r"(Speakers:|Volunteers:)", original)
@@ -833,6 +812,11 @@ def translated_roster(original):
 def press_translation(original, language, *, guided=False):
     if PRODUCT_RELEASE.fullmatch(original):
         return original
+    spans = list(community.literal_spans(original))
+    if spans:
+        return community.translate_gaps(
+            original, spans, lambda gap: press_translation(gap, language, guided=guided)
+        )
     language = community.article_language(original, language).split("-")[0]
     if language == "und":
         try:
@@ -856,23 +840,6 @@ def press_translation(original, language, *, guided=False):
         return "Yönetilen PostgreSQL: " + press_translation(
             match[1], language, guided=guided
         )
-    spans = [
-        m.span()
-        for m in PRESS_LITERAL.finditer(original)
-        if not m[0].endswith(";")
-        or (m[0].count("'") % 2 == 0 and m[0].count('"') % 2 == 0)
-    ]
-    if spans:
-        result = []
-        pos = 0
-        for start, end in [*spans, (len(original), len(original))]:
-            gap = original[pos:start]
-            if any(ch.isalpha() for ch in gap):
-                translated = press_translation(gap.strip(), language, guided=guided)
-                gap = gap.replace(gap.strip(), translated, 1)
-            result.extend([gap, original[start:end]])
-            pos = end
-        return "".join(result)
     if guided:
         # Old body chunks still have their original SQLite offsets. Retry one
         # sentence at a time without invalidating successful neighbours.
@@ -1001,6 +968,8 @@ def safe_instruction(source, target):
     prose = SQL_NEGATIONS.sub("", OPTION.sub("", source))
     if re.search(r"\bfarklı(?:dır)?\b", target, re.I):
         prose = re.sub(r"\b(?:is|are) not the same as\b", "", prose, flags=re.I)
+    if re.search(r"\b(?:çoğu (?:zaman|durumda)|genellikle|sıklıkla)\b", target, re.IGNORECASE):
+        prose = re.sub(r"\bmore often than not\b", "", prose, flags=re.IGNORECASE)
     for quoted in re.findall(r'["“]([^"“”]+)["”]', prose):
         if quoted in target:
             prose = prose.replace('"' + quoted + '"', "").replace(
@@ -1074,6 +1043,27 @@ def review_checks(original, target, lang):
     issues = []
     if not target.strip():
         return ["Türkçe öneri boş."]
+    spans = list(community.literal_spans(original))
+    if spans:
+        rest = target
+        pos = 0
+        prose = []
+        translated = []
+        for start, end in spans:
+            before, sep, rest = rest.partition(original[start:end])
+            if not sep:
+                issues.append("SQL komutu veya sorgu çıktısı değişmiş.")
+                break
+            prose.append(original[pos:start])
+            translated.append(before)
+            pos = end
+        else:
+            original = " ".join([*prose, original[pos:]]).strip()
+            target = " ".join([*translated, rest]).strip()
+            if not original and not target:
+                return []
+            if not target or not original:
+                return ["SQL dışındaki açıklama kaynak metinle uyuşmuyor."]
     if not identifiers_preserved(original, target):
         left, right = comparable_texts(original, target)
         from collections import Counter

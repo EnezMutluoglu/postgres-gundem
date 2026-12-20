@@ -84,7 +84,11 @@ def sync_editorial(con, editorial):
                 "INSERT OR REPLACE INTO texts VALUES(?,?)", (source, translated)
             )
     # Try the new translation strategy once on existing failures, not on each boot.
-    for marker in ("translation_recovery_v121", "translation_recovery_v152"):
+    for marker in (
+        "translation_recovery_v121",
+        "translation_recovery_v152",
+        "translation_recovery_v153",
+    ):
         if con.execute(
             "INSERT OR IGNORE INTO state VALUES(?,'true')", (marker,)
         ).rowcount:
@@ -111,7 +115,8 @@ def import_existing(con, editorial):
     con.execute(
         insert
         + """SELECT source_language(r.lang),strip_source(substr(r.original,p.pos+1,p.length)),p.translation
-        FROM press_parts p JOIN press_revisions r ON r.id=p.revision WHERE p.translation<>'' ORDER BY p.revision DESC"""
+        FROM press_parts p JOIN press_revisions r ON r.id=p.revision
+        WHERE p.translation<>'' AND p.part_kind<>'literal' ORDER BY p.revision DESC"""
     )
     con.execute("INSERT INTO state VALUES(?, 'true')", (marker,))
     return True

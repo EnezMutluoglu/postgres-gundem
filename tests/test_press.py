@@ -276,6 +276,257 @@ class PressTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 app.press_translation("Utilisez NOT NULL.", "fr", guided=True)
 
+    def test_sql_and_truncated_psql_header_bypass_the_model(self):
+        query = (
+            "SELECT ts, temp, lag(temp) OVER (ORDER BY ts) AS prev_respect, "
+            "lag(temp) IGNORE NULLS OVER (ORDER BY ts) AS prev_ignore FROM readings;"
+        )
+        header = "ts | temp | prev_respect | prev_ignore"
+        raw = query + " " + header
+        with patch.object(app, "model_text", return_value="Sonucu okuyun.") as model:
+            self.assertEqual(app.press_translation(raw, "und"), raw)
+            self.assertEqual(app.translate(raw), raw)
+            model.assert_not_called()
+            self.assertEqual(
+                app.press_translation("Read the result. " + raw, "en"),
+                "Sonucu okuyun. " + raw,
+            )
+            self.assertEqual(
+                [call.args[0] for call in model.call_args_list], ["Read the result."]
+            )
+        self.assertEqual(app.review_checks(raw, raw, "en"), [])
+        self.assertTrue(app.review_checks(raw, raw.replace("IGNORE", "RESPECT"), "en"))
+        self.assertTrue(app.review_checks("Read the result. " + raw, raw, "en"))
+
+    def test_quoted_sql_fences_functions_and_following_prose(self):
+        for sql in [
+            "SELECT 'x; y. z', 3.5 FROM readings;",
+            "UPDATE \"table name\" SET msg = 'isn''t; done';",
+            "WITH c AS (SELECT 1) SELECT * FROM c;",
+            "CREATE FUNCTION f() RETURNS text AS $tag$ BEGIN RETURN 'a; b'; END; $tag$ LANGUAGE plpgsql;",
+            "DELETE FROM records WHERE id = 5 /* a; b */;",
+            "SELECT 1 -- ;\n FROM readings;",
+            "```sql\nSELECT id FROM readings\n```",
+            "`SELECT * FROM readings`",
+            "CREATE TABLE table_name PARTITION OF parent_table [ ( ) ] FOR VALUES partition_bound_spec",
+            "ERROR: cannot execute INSERT in a read-only transaction (SQLSTATE 25006)",
+        ]:
+            with (
+                self.subTest(sql=sql),
+                patch.object(app, "model_text", return_value="Örneği okuyun.") as model,
+            ):
+                self.assertEqual(
+                    app.press_translation(
+                        sql + " Read the example.", "en", guided=True
+                    ),
+                    sql + " Örneği okuyun.",
+                )
+                self.assertEqual(
+                    [call.args[0] for call in model.call_args_list],
+                    ["Read the example."],
+                )
+        for prose in [
+            "Select the database from the menu; check it.",
+            "Update your database; then verify it.",
+            "The SELECT statement is useful. Read this;",
+            "SELECT 'broken; Read it.",
+            "Emit DROP TABLE before prepare output, then check the logs; keep a copy.",
+            "ALTER TABLE Behavior on Partitioned Tables in PostgreSQL is important; check it.",
+        ]:
+            self.assertEqual(list(press.literal_spans(prose)), [])
+
+    def test_article_paragraphs_preserve_code_and_offsets(self):
+        sql = "SELECT 'a  b; c' AS label,\n  count(*) FROM samples;"
+        raw = (
+            "<p>Read <b>this</b> first.</p><pre><code>"
+            + sql
+            + "</code></pre><p>Then check it.</p>"
+        )
+        body = press.text(raw)
+        self.assertEqual(body, "Read this first.\n\n" + sql + "\n\nThen check it.")
+        chunks = [body[i : i + n] for i, n in press.body_chunks(body, 22)]
+        self.assertEqual("".join(chunks), body)
+        self.assertIn(sql, [c.strip() for c in chunks])
+        self.assertEqual(
+            [c.strip() for c in chunks if c.strip()],
+            ["Read this first.", sql, "Then check it."],
+        )
+        long = "SELECT '" + "x" * 800 + "' FROM readings;"
+        self.assertEqual(press.excerpt("See this. " + long), "See this.")
+        self.assertEqual(press.excerpt(long), "")
+        self.assertEqual(list(press.body_chunks(long)), [(0, len(long))])
+
+    def test_sentence_boundaries_preserve_abbreviations_and_release_items(self):
+        text = "Use e.g. PostgreSQL 17.4. “Try it.” Try again."
+        self.assertEqual(
+            press.PRESS_SENTENCE_END.split(text),
+            ["Use e.g. PostgreSQL 17.4.", "“Try it.”", "Try again."],
+        )
+        items = "#2623 , Add a field #2850 , Preserve precision"
+        self.assertEqual(
+            press.PRESS_SENTENCE_END.split(items),
+            ["#2623 , Add a field", "#2850 , Preserve precision"],
+        )
+        self.assertTrue(
+            app.identifiers_preserved(
+                r"pg_qualstats_index\_advisor()", "pg_qualstats_index_advisor()"
+            )
+        )
+        self.assertFalse(
+            app.identifiers_preserved(
+                r"pg_qualstats_index\_advisor()", "pg_qualstats_advisor()"
+            )
+        )
+        self.assertTrue(
+            app.safe_instruction(
+                "More often than not, it works.", "Genellikle çalışır."
+            )
+        )
+        self.assertFalse(
+            app.safe_instruction(
+                "More often than not, do not restart.", "Genellikle yeniden başlatın."
+            )
+        )
+        self.assertTrue(
+            app.reasons_supported(
+                "We recommend upgrading to benefit from the latest features.",
+                "Yeni özelliklerden yararlanmak için yükseltmenizi öneririz.",
+            )
+        )
+        self.assertFalse(
+            app.reasons_supported(
+                "We recommend upgrading to benefit from the latest features.",
+                "Veri kaybını önlemek için yükseltin.",
+            )
+        )
+
+    def test_html_code_is_saved_even_for_unfamiliar_syntax(self):
+        code = "unknown_tool --flag\n  data 'with  spaces'"
+        html = "<p>First.</p><pre><code>" + code + "</code></pre><p>Second.</p>"
+        with app.db() as con:
+            for _ in range(2):
+                press.store(
+                    con,
+                    "https://example.org/html",
+                    "example.org",
+                    "en",
+                    "Title",
+                    html,
+                    html,
+                    "",
+                    "feed",
+                    1,
+                    1,
+                )
+            original, excerpt = con.execute(
+                "SELECT original,excerpt FROM press_revisions"
+            ).fetchone()
+            self.assertEqual(excerpt, "First.\n\nSecond.")
+            chunks = con.execute(
+                "SELECT pos,length,part_kind,translation FROM press_parts ORDER BY pos"
+            ).fetchall()
+            self.assertEqual(
+                "".join(original[i : i + n] for i, n, _, _ in chunks), original
+            )
+            self.assertEqual(
+                [(k, v) for _, _, k, v in chunks],
+                [("prose", None), ("literal", code), ("prose", None)],
+            )
+            self.assertEqual(press.pending_translations(con)["parts"], 2)
+
+    def test_literal_parts_skip_queue_and_translation_memory(self):
+        sql = "SELECT id FROM events; "
+        with app.db() as con:
+            press.store(
+                con,
+                "https://example.org/part",
+                "example.org",
+                "en",
+                "Title",
+                "Summary",
+                "First. " + sql + "Second.",
+                "",
+                "feed",
+                1,
+                1,
+            )
+            self.assertEqual(press.pending_translations(con)["parts"], 2)
+            con.execute("DELETE FROM news_dirty")
+        self.assertTrue(press.translate_fragment(app.db, self.fail, 100, None, None))
+        with app.db() as con:
+            self.assertEqual(press.pending_translations(con)["parts"], 2)
+            self.assertEqual(
+                con.execute(
+                    "SELECT translation FROM press_parts WHERE pos=7"
+                ).fetchone()[0],
+                sql.strip(),
+            )
+            self.assertIsNotNone(con.execute("SELECT 1 FROM news_dirty").fetchone())
+            self.assertIsNone(
+                con.execute(
+                    "SELECT 1 FROM translation_memory WHERE original=?", (sql.strip(),)
+                ).fetchone()
+            )
+
+    def test_old_offsets_crossing_sql_keep_translated_neighbours(self):
+        prefix = "Read the example. SELECT id, "
+        suffix = "temp FROM readings; Check the result."
+        with app.db() as con:
+            press.store(
+                con,
+                "https://example.org/test",
+                "example.org",
+                "en",
+                "Title",
+                "Summary",
+                prefix + suffix,
+                "",
+                "feed",
+                1,
+                1,
+            )
+            rev = con.execute("SELECT id FROM press_revisions").fetchone()[0]
+            con.execute("INSERT INTO press_chunked VALUES(?)", (rev,))
+            con.executemany(
+                "INSERT INTO press_parts(revision,pos,length,translation) VALUES(?,?,?,?)",
+                [
+                    (rev, 0, len(prefix), "Örneği okuyun. SELECT id,"),
+                    (rev, len(prefix), len(suffix), None),
+                ],
+            )
+            con.execute(
+                "INSERT INTO translation_tasks VALUES('body',?,?,3,'failed',0,'Hata',10)",
+                (str(rev), len(prefix)),
+            )
+        seen = []
+
+        def retry(text, lang):
+            seen.append(text)
+            return "Sonucu kontrol edin."
+
+        self.assertEqual(
+            press.translate_fragment(app.db, self.fail, 100, retry, None), "done"
+        )
+        self.assertEqual(seen, ["Check the result."])
+        with app.db() as con:
+            self.assertEqual(
+                [
+                    tuple(r)
+                    for r in con.execute(
+                        "SELECT pos,translation FROM press_parts ORDER BY pos"
+                    )
+                ],
+                [
+                    (0, "Örneği okuyun. SELECT id,"),
+                    (len(prefix), "temp FROM readings; Sonucu kontrol edin."),
+                ],
+            )
+            self.assertIsNone(
+                con.execute(
+                    "SELECT 1 FROM translation_tasks WHERE kind='body'"
+                ).fetchone()
+            )
+
     def test_reviewed_sentence_reused_within_an_archived_chunk(self):
         source = "The unofficial subtitle of this post could be: why NOT NULL constraints are serious business."
         with patch.object(app, "model_text", return_value="Örneği okuyun.") as model:

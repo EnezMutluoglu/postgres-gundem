@@ -1,5 +1,5 @@
-Çeviri motoru son denemede farklı bir talimat kullanıyor. NOT NULL, NOT IN, NOT EXISTS gibi SQL ifadeleri ve komut satırı seçenekleri için koruma güçlendirildi. Makalelerdeki sayısal psql sonuçları ile bazı sorgu parçaları özgün biçimlerinde tutuluyor.
+Yeni makalelerde kod blokları, tanınan SQL sorguları ve psql çıktıları özgün biçimleriyle saklanır. Çeviri modeli açıklamaları işler. Paragraf, cümle ve sürüm notu sınırları dikkate alınır.
 
-Güncelleme sonrasında daha önce doğrulanamayan bölümler bir kez yeniden deneme sırasına alınır. Elle onaylanmış çeviriler korunur. Hâlâ doğrulanamayan bölümler özgün dilinde kalır ve Ayarlar ekranında incelenebilir.
+SQLite ilk açılışta bölüm türünü kaydetmeye başlar. Mevcut arşiv, bölüm konumları ve elle onaylanmış çeviriler korunur. Veritabanını yeniden kurmanız gerekmez.
 
-Ayarlar ekranında modelin güncel durumunu, son hata kaydını ve inceleme sırasında eksik kalan SQL ifadelerini görebilirsiniz.
+Başarısız bölümler yükseltmeden sonra bir kez yeniden sıraya alınır. Eski bölümlerin ortasında kesilen sorgular için kaynak makale de kontrol edilir. Doğrulanamayan kayıtlar Ayarlar ekranında incelemeye açık kalır.

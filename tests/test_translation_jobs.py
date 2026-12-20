@@ -40,9 +40,23 @@ class TranslationQueueTests(unittest.TestCase):
         self.assertNotEqual(prompts[0], prompts[1])
         self.assertEqual(prompts[0], prompts[2])
 
+    def test_legacy_part_migration_preserves_offsets_and_translations(self):
+        import sqlite3
+
+        with sqlite3.connect(":memory:") as con:
+            con.execute("""CREATE TABLE press_parts(revision INTEGER, pos INTEGER, length INTEGER,
+                           translation TEXT, retry INTEGER DEFAULT 0, PRIMARY KEY(revision,pos))""")
+            con.execute("INSERT INTO press_parts VALUES(3,5,19,'Eski metin',0)")
+            community.setup(con)
+            community.setup(con)
+            self.assertEqual(
+                con.execute("SELECT * FROM press_parts").fetchall(),
+                [(3, 5, 19, "Eski metin", 0, "legacy")],
+            )
+
     def test_recovery_retries_old_failures_once_without_resetting_attempts(self):
         with app.db() as con:
-            con.execute("DELETE FROM state WHERE key='translation_recovery_v152'")
+            con.execute("DELETE FROM state WHERE key='translation_recovery_v153'")
             con.execute(
                 "INSERT INTO translation_tasks VALUES('body','2',7,3,'failed',9999,'Hata',50)"
             )

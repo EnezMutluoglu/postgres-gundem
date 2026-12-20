@@ -203,24 +203,54 @@ def fetch(url, project=None):
     return raw
 
 
-def text(value):
+def text(value, *, code=None, omit_code=False):
     if not value:
         return ""
     if "<" in value and ">" in value:
         doc = BeautifulSoup(value, "html.parser")
         for tag in doc.select("script,style,noscript"):
             tag.decompose()
-        value = doc.get_text(" ", strip=True)
+        # Retain paragraph boundaries and whitespace inside code (including -- comments).
+        for block in doc.select("p,li,pre,h1,h2,h3,h4,blockquote"):
+            block.insert_before("\n\n")
+            block.insert_after("\n\n")
+            if block.name == "pre":
+                block.string = block.get_text()
+        parts, line = [], []
+        offset = 0
+        for node in doc.strings:
+            if node.parent.name == "pre":
+                part = node.strip()
+                if omit_code or not part:
+                    continue
+                if code is not None:
+                    code.append((offset, offset + len(part)))
+            elif node == "\n\n" and line:
+                part = " ".join(line)
+                line.clear()
+            else:
+                if node.strip():
+                    line.append(" ".join(node.split()))
+                continue
+            parts.append(part)
+            offset += len(part) + 2
+        return "\n\n".join(filter(None, [*parts, " ".join(line)]))
     return " ".join(value.split())
 
 
 def excerpt(value):
     if len(value) <= 680:
         return value
-    cut = re.search(r"^(.{60,665}[.!?。！？])(?:\s|$)", value)
-    if cut:
-        return cut[1]
-    return value[:660].rsplit(" ", 1)[0] + "…"
+    cut = re.search(r"^(.{60,665}[.!?。！？])(?:\s|$)", value, re.DOTALL)
+    end = cut.end(1) if cut else value.rfind(" ", 0, 660)
+    if end < 1:
+        end = 660
+    for left, right in literal_spans(value):
+        if left < end < right:
+            return value[:left].rstrip()
+        if left >= end:
+            break
+    return value[:end] + ("" if cut else "…")
 
 
 def date_value(raw):
@@ -254,6 +284,11 @@ def record_source(con, h, name, evidence, approved, ts):
 
 def setup(con):
     con.executescript(SCHEMA)
+    # Existing offsets can contain both prose and code. Never repartition them.
+    if "part_kind" not in {r[1] for r in con.execute("PRAGMA table_info(press_parts)")}:
+        con.execute(
+            "ALTER TABLE press_parts ADD COLUMN part_kind TEXT NOT NULL DEFAULT 'legacy'"
+        )
     con.execute(
         """UPDATE press_checks SET due=min(due,checked+86400)
                    WHERE task IN (?,?) AND checked IS NOT NULL""",
@@ -328,8 +363,9 @@ def store(con, url, h, lang, title, summary, body, pub, origin, rank, ts):
           WHERE a.host=? AND a.title_key=? AND (r.rank=0 OR ?=0) AND substr(r.published,1,10)=? ORDER BY a.id LIMIT 1""",
             (h, key, rank, pub[:10]),
         ).fetchone()
-    short = excerpt(text(summary or body))
-    full = text(body or summary)
+    code = []
+    short = excerpt(text(summary or body, omit_code=True))
+    full = text(body or summary, code=code)
     if short == title:
         short = ""
     old = None
@@ -346,10 +382,19 @@ def store(con, url, h, lang, title, summary, body, pub, origin, rank, ts):
         ).lastrowid
     signature = hashlib.sha256(
         json.dumps(
-            [lang, title, short, full, pub, url, origin], ensure_ascii=False
+            [
+                lang,
+                title,
+                short.replace("\n\n", " "),
+                full.replace("\n\n", " "),
+                pub,
+                url,
+                origin,
+            ],
+            ensure_ascii=False,
         ).encode()
     ).hexdigest()
-    con.execute(
+    inserted = con.execute(
         """INSERT OR IGNORE INTO press_revisions(article,signature,lang,title,excerpt,original,published,observed,origin,rank,link,title_tr,excerpt_tr)
       VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         (
@@ -368,6 +413,10 @@ def store(con, url, h, lang, title, summary, body, pub, origin, rank, ts):
             short if lang.split("-")[0] == "tr" else None,
         ),
     )
+    if inserted.rowcount and code and lang.split("-")[0] != "tr":
+        # Save explicit HTML boundaries while they are available, before flattening
+        # makes it impossible to distinguish arbitrary code from prose.
+        save_parts(con, inserted.lastrowid, full, code)
     if old and (old["rank"] > rank or old["signature"] == signature):
         return
     revision = con.execute(
@@ -474,7 +523,7 @@ def planet(con, raw, ts):
             continue
         h = host(a["href"])
         record_source(con, h, h, PLANET, True, ts)
-        body = card.select_one(".planetpost").get_text(" ", strip=True)
+        body = str(card.select_one(".planetpost"))
         store(
             con,
             a["href"],
@@ -552,9 +601,9 @@ def project_article(raw, origin, url):
     if not stamp or not title or not article:
         raise ValueError("Proje haberinin tarihi, başlığı veya metni doğrulanamadı")
     body = "\n".join(
-        n.get_text(" ", strip=True)
+        str(n)
         for n in article.select("p,li,pre")
-        if not n.find_parent(["li", "pre"])
+        if not n.find_parent(["li", "pre"]) and n.get_text(strip=True)
     )
     if not body.strip():
         raise ValueError("Proje haberinin metni boş")
@@ -710,26 +759,206 @@ def weekly(db):
         time.sleep(300)
 
 
-PRESS_SENTENCE_END = re.compile(r"(?<=[.!?])\s+|(?<=[。！？])\s*")
+# RSS sometimes puts a query, psql output and prose in the same paragraph.
+# Require SQL syntax, not just a verb such as "Select" or "Update".
+# Semicolons and full stops inside SQL strings, comments and function bodies
+# are data. An unclosed quote is not evidence that the rest is all SQL.
+SQL_TOKEN = re.compile(
+    r"""'(?:''|[^'])*'|"(?:""|[^"])*"|\$(\w*| \w+ )\$.*?\$\1\$|--[^\n]*|/\*.*?\*/"""
+    r"""|;|['"]|(?<!\s)[.!?](?=\s)|\n[ \t]*\n""",
+    re.DOTALL,
+)
+
+
+PRESS_LITERAL = re.compile(
+    r"""
+    ```(?:sql|postgresql|pgsql|psql)\b[\s\S]*?```
+    |`(?i:SELECT|INSERT|UPDATE|DELETE|ALTER|CREATE|DROP|WITH|EXPLAIN)\s+[^`\n]+`
+    |\bCREATE\s+\[\s*UNIQUE\s*\]\s+INDEX\s+\[\s*CONCURRENTLY\s*\]
+        [^;]{1,1024}?\[\s*WHERE\s+\w+\s*\]
+    |\bCREATE\s+TABLE\s+table_name\s+\(\s*\.\.\.\s*\)\s+\[\s*PARTITION\s+BY
+        \s+\{[^{};]{1,80}\}\s+\(\s*\{[^{};]{1,80}\}
+    |\bCREATE\s+TABLE\s+table_name\s+PARTITION\s+OF\s+parent_table\s+
+        \[\s*\(\s*\)\s*\]\s+FOR\s+VALUES\s+partition_bound_spec\b
+    |\(\s*\w+\s*\)\s+NOT\s+ENFORCED\s*;
+    |\bERROR:\s+[^;\n]{1,180}?\(SQLSTATE\s+[0-9A-Z]{5}\)
+    |(?P<statement>(?i:\b(?:
+    (?:EXPLAIN\s+(?:\([^)]{1,160}\)\s+|ANALYZE\s+)?)?SELECT\s+
+      (?=(?:DISTINCT\s+)?(?:[*'"$\d(]|[\w.]+(?:\s*(?:\(|,|::|;)|\s+(?:FROM|AS)\b)))
+    |WITH\s+(?:RECURSIVE\s+)?\w+\s+AS\s*\(
+    |(?:INSERT\s+INTO|DELETE\s+FROM|MERGE\s+INTO)\s+(?=[\w"])
+    |UPDATE\s+(?=(?:[\w.]+|"[^"]+")\s+SET\s+)
+    |CREATE\s+(?:UNIQUE\s+)?INDEX\s+ON\s+(?=[\w"])
+    |CREATE\s+(?:OR\s+REPLACE\s+|TEMP(?:ORARY)?\s+|UNIQUE\s+)?
+        (?:TABLE|INDEX|VIEW|FUNCTION|PROCEDURE|TRIGGER|EXTENSION|SCHEMA|DATABASE|ROLE|TYPE)\s+
+        (?=(?:IF\s+NOT\s+EXISTS\s+)?(?:\w+\s*\.\s*)?(?:[\w.]+|"[^"]+")\s*
+        (?:[(;]|\b(?:ON|AS|WITH|PARTITION|BEFORE|AFTER|DEFAULT|INSTEAD|AUTHORIZATION)\b))
+    |ALTER\s+(?:TABLE|INDEX|VIEW|FUNCTION|PROCEDURE|EXTENSION|SCHEMA|DATABASE|ROLE|TYPE)\s+
+        (?=(?:IF\s+EXISTS\s+)?(?:ONLY\s+)?(?:[\w.]+|"[^"]+")\s+
+        (?:ADD|ALTER|DROP|RENAME|UPDATE|SET|RESET|OWNER|ENABLE|DISABLE|ATTACH|DETACH|MERGE|SPLIT|VALIDATE)\b)
+    |DROP\s+(?:TABLE|INDEX|VIEW|FUNCTION|PROCEDURE|EXTENSION|SCHEMA|DATABASE|ROLE|TYPE)\s+
+        (?=(?:IF\s+EXISTS\s+)?(?:[\w.]+|"[^"]+")\s*(?:[;(,]|(?:CASCADE|RESTRICT)\b))
+    |SET\s+(?:[\w.]+\s*=|[a-z]\w*_\w+\s+TO\b)
+    |DO\s+(?=\$\w*\$)
+    |COPY\s+(?=[\w.]+\s+(?:TO|FROM)\s+)
+    |(?:VACUUM|ANALYZE|COMMIT|ROLLBACK|BEGIN)(?=\s*;)
+    )))
+    # Flattened psql numeric output, including empty cells. Stop before the prose.
+    |(?:\b[a-z_]\w*;\s+)?\b(?:[a-zA-Z_]\w*\s*\|\s*){1,24}[a-zA-Z_]\w*\s+
+        [-=]{3,}(?:\+[-=]{2,})+\s+
+        -?\d+(?:\.\d+)?\s*\|[\d\s|.-]*\|\s*-?\d+(?:\.\d+)?(?![\w.])
+    |\b(?:[a-z_]\w*\.)?[a-z_]\w*\s+IS\s+(?:NOT\s+)?NULL\s*;
+    |\b(?:[a-z_]\w*[ \t]*\|[ \t]*){1,24}[a-z_]\w*(?=\s*$|\s*\n\n)
+    |\((?:cost|actual\s+time)=[\d.]+(?:\s+(?:rows|width|loops)=[\d.]+)*(?:\)|(?=\s*$))
+    |\brows=[\d.]+\s+loops=\d+\)
+    |(?:Index|Recheck)\s+Cond:\s*\((?:[^()]|\([^()]*\))*\)
+    |Index\s+Searches:\s*\d+
+    |Heap\s+Blocks:\s*(?:exact|lossy)=\d+
+    |(?:Planning:\s*)?Buffers:\s+(?:shared|local|temp)(?:\s+(?:hit|read|dirtied|written)=\d+)+
+    |(?:Execution|Planning)\s+Time:\s*[\d.]+\s+ms
+    |->\s*Bitmap(?:And|Or|\s+(?:Index|Heap)\s+Scan\s+on\s+[\w.]+(?:\s+\w+(?=\s+\())?)
+    |\b(?:relid|schemaname|pg_\w+|\d{3,})\s*\|(?:\s*[\w.-]*\s*\|)+
+        (?:\s*(?:\d+|\w+_\w+)\b)?
+    |[-=]{3,}(?:\+[-=]{2,})+|\(\d+\s+rows?\)
+""",
+    re.X,
+)
+
+
+def statement_end(text, start, end):
+    # Bound lookahead on malformed feeds. A bare statement without a terminator
+    # needs a block boundary and additional evidence of SQL syntax.
+    stop = min(len(text), start + 32768)
+    if "FUNCTION" in text[start:end].upper():
+        # Documentation often prints only the signature before discussing it.
+        signature = re.match(
+            r"(?is)[^;]{1,2048}?\)\s+RETURNS\s+(?:SETOF\s+)?[\w.]+(?:\[\])?",
+            text[end:stop],
+        )
+        if signature and not re.match(
+            r"(?i)\s*(?:AS|LANGUAGE|IMMUTABLE|STABLE|VOLATILE|STRICT|SECURITY|PARALLEL|\(|;)",
+            text[end + signature.end() : stop],
+        ):
+            return end + signature.end()
+    for token in SQL_TOKEN.finditer(text, end, stop):
+        value = token[0]
+        if value == ";":
+            return token.end()
+        if value.startswith("$") and re.match(
+            r"\s+[A-Z][a-z]", text[token.end() : stop]
+        ):
+            return token.end()
+        if value.startswith("\n"):
+            stop = token.start()
+            break
+        if len(value) == 1:
+            return start
+    else:
+        if stop < len(text):
+            return start
+    if (start == 0 or text[start - 2 : start] == "\n\n") and re.search(
+        r"(?i)\bFROM\s+\S+|[()=*'\d]", text[start:stop]
+    ):
+        return stop
+    return start
+
+
+def literal_spans(text):
+    pos = 0
+    while match := PRESS_LITERAL.search(text, pos):
+        start, end = match.span()
+        if match.lastgroup == "statement":
+            end = statement_end(text, start, end)
+        if end > start:
+            yield start, end
+        pos = max(match.end(), end)
+
+
+def translate_gaps(source, spans, translate):
+    parts = []
+    pos = 0
+    for start, end in (*spans, (len(source), len(source))):
+        gap = source[pos:start]
+        if any(ch.isalpha() for ch in gap):
+            gap = gap.replace(gap.strip(), translate(gap.strip()), 1)
+        parts.extend((gap, source[start:end]))
+        pos = end
+    return "".join(parts)
+
+
+PRESS_SENTENCE_END = re.compile(
+    r"""(?<!\be\.g\.)(?<!\bi\.e\.)(?<!\bDr\.)(?<!\bMr\.)(?<!\bMs\.)
+        (?<!\bvs\.)(?<!\betc\.)(?<=[.!?])\s+|(?<=[。！？])\s*
+        |(?<=[.!?]["”’])\s+|\n\s*\n|\s+(?=(?:\#\d{3,}|[A-Z]{2,}-\d+)\s*,)""",
+    re.VERBOSE | re.IGNORECASE,
+)
+
+
+def article_parts(original, limit=620):
+    """Keep SQLite offsets exact. Only prose is subject to the model limit."""
+    if limit < 1:
+        raise ValueError("Bölüm uzunluğu pozitif olmalı")
+    pos = 0
+    for start, stop in (*literal_spans(original), (len(original), len(original))):
+        while pos < start:
+            end = min(pos + limit, start)
+            paragraph = original.find("\n\n", pos, end)
+            if paragraph >= 0:
+                end = paragraph + 2
+            elif end < start:
+                cut = max(
+                    (m.end() for m in PRESS_SENTENCE_END.finditer(original, pos, end)),
+                    default=pos,
+                )
+                if cut == pos:
+                    cut = max(
+                        original.rfind(mark, pos, end) + 2
+                        for mark in ("; ", ", ", ": ")
+                    )
+                    if cut <= pos + max(1, limit // 2):
+                        cut = original.rfind(" ", pos, end) + 1
+                if cut > pos:
+                    end = cut
+            yield pos, end - pos, None if original[pos:end].strip() else ""
+            pos = end
+        if stop > start:
+            literal = original[start:stop]
+            while stop < len(original) and original[stop].isspace():
+                stop += 1
+            yield start, stop - start, literal
+            pos = stop
 
 
 def body_chunks(original, limit=620):
-    pos = 0
-    while pos < len(original):
-        end = min(pos + limit, len(original))
-        if end < len(original):
-            # Prefer whole sentences; match against the source so a decimal at the
-            # end of the window cannot be mistaken for a sentence boundary.
-            cut = max(
-                (m.end() for m in PRESS_SENTENCE_END.finditer(original, pos, end)),
-                default=pos,
-            )
-            if cut == pos:
-                cut = original.rfind(" ", pos, end) + 1
-            if cut > pos:
-                end = cut
-        yield pos, end - pos
-        pos = end
+    for pos, length, _ in article_parts(original, limit):
+        yield pos, length
+
+
+def save_parts(con, revision, original, code=()):
+    def rows():
+        pos = 0
+        for start, stop in (*code, (len(original), len(original))):
+            for offset, length, literal in article_parts(original[pos:start]):
+                yield (
+                    revision,
+                    pos + offset,
+                    length,
+                    literal,
+                    "prose" if literal is None else "literal",
+                )
+            if stop > start:
+                literal = original[start:stop]
+                if original.startswith("\n\n", stop):
+                    stop += 2
+                yield revision, start, stop - start, literal, "literal"
+            pos = stop
+
+    con.executemany(
+        """INSERT OR IGNORE INTO press_parts(revision,pos,length,translation,part_kind)
+           VALUES(?,?,?,?,?)""",
+        rows(),
+    )
+    con.execute("INSERT OR IGNORE INTO press_chunked VALUES(?)", (revision,))
 
 
 UNCHUNKED = """SELECT id,original FROM press_revisions r WHERE lang NOT LIKE 'tr%' AND original!=''
@@ -748,14 +977,19 @@ def pending_translations(con):
             SELECT 1 FROM translation_tasks WHERE kind='body' AND ref=CAST(p.revision AS TEXT)
             AND part=p.pos AND status='failed')""").fetchone()[0]
     # Full articles are split lazily, after titles and excerpts have been processed.
-    parts += sum(1 for _, text in con.execute(UNCHUNKED) for _ in body_chunks(text))
+    parts += sum(
+        value is None
+        for _, text in con.execute(UNCHUNKED)
+        for _, _, value in article_parts(text)
+    )
     return {"titles": titles, "excerpts": excerpts, "parts": parts}
 
 
 def translate_fragment(db, translate, ts, retry_translate, health):
     with db() as con:
         part = con.execute(
-            """SELECT p.revision,p.pos,substr(r.original,p.pos+1,p.length) AS source,r.lang
+            """SELECT p.revision,p.pos,substr(r.original,p.pos+1,p.length) AS source,r.lang,
+          CASE WHEN p.part_kind='legacy' THEN r.original END AS context
           FROM press_parts p JOIN press_revisions r ON r.id=p.revision
           LEFT JOIN translation_tasks j ON j.kind='body' AND j.ref=CAST(p.revision AS TEXT) AND j.part=p.pos
           WHERE p.translation IS NULL AND (j.status IS NULL OR j.due<=?)
@@ -766,16 +1000,32 @@ def translate_fragment(db, translate, ts, retry_translate, health):
             row = con.execute(UNCHUNKED + " ORDER BY id DESC LIMIT 1").fetchone()
             if not row:
                 return False
-            original = row["original"]
-            for pos, length in body_chunks(original):
-                con.execute(
-                    "INSERT OR IGNORE INTO press_parts(revision,pos,length) VALUES(?,?,?)",
-                    (row["id"], pos, length),
-                )
-            con.execute("INSERT OR IGNORE INTO press_chunked VALUES(?)", (row["id"],))
+            save_parts(con, row["id"], row["original"])
             return True
     source = part["source"].strip()
     language = article_language(source, part["lang"])
+
+    def produce(attempt):
+        translator = retry_translate if attempt > 1 and retry_translate else translate
+        if not source:
+            return ""
+        # Older offsets may cut through SQL. Intersect with the original article
+        # instead of moving saved parts or invalidating approved translations.
+        if part["context"]:
+            left = part["pos"] + len(part["source"]) - len(part["source"].lstrip())
+            right = left + len(source)
+            spans = []
+            for start, end in literal_spans(part["context"]):
+                if start >= right:
+                    break
+                if end > left:
+                    spans.append((max(left, start) - left, min(end, right) - left))
+            if spans:
+                return translate_gaps(
+                    source, spans, lambda gap: translator(gap, language)
+                )
+        return translator(source, language)
+
     return tasks.run(
         db,
         "body",
@@ -783,13 +1033,7 @@ def translate_fragment(db, translate, ts, retry_translate, health):
         part["pos"],
         source,
         language,
-        lambda attempt: (
-            (retry_translate if attempt > 1 and retry_translate else translate)(
-                source, language
-            )
-            if source
-            else ""
-        ),
+        produce,
         lambda con, value: con.execute(
             "UPDATE press_parts SET translation=? WHERE revision=? AND pos=?",
             (value, part["revision"], part["pos"]),
