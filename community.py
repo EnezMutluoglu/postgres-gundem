@@ -732,6 +732,26 @@ def body_chunks(original, limit=620):
         pos = end
 
 
+UNCHUNKED = """SELECT id,original FROM press_revisions r WHERE lang NOT LIKE 'tr%' AND original!=''
+    AND original!=excerpt AND NOT EXISTS(SELECT 1 FROM press_chunked c WHERE c.revision=r.id)"""
+
+
+def pending_translations(con):
+    titles, excerpts = con.execute("""
+        SELECT count(*) FILTER (WHERE title_tr IS NULL AND NOT EXISTS (
+            SELECT 1 FROM translation_tasks WHERE kind='press' AND ref=CAST(r.id AS TEXT) AND part=0 AND status='failed')),
+            count(*) FILTER (WHERE excerpt!='' AND excerpt_tr IS NULL AND NOT EXISTS (
+            SELECT 1 FROM translation_tasks WHERE kind='press' AND ref=CAST(r.id AS TEXT) AND part=1 AND status='failed'))
+        FROM press_revisions r""").fetchone()
+    parts = con.execute("""
+        SELECT count(*) FROM press_parts p WHERE translation IS NULL AND NOT EXISTS (
+            SELECT 1 FROM translation_tasks WHERE kind='body' AND ref=CAST(p.revision AS TEXT)
+            AND part=p.pos AND status='failed')""").fetchone()[0]
+    # Full articles are split lazily, after titles and excerpts have been processed.
+    parts += sum(1 for _, text in con.execute(UNCHUNKED) for _ in body_chunks(text))
+    return {"titles": titles, "excerpts": excerpts, "parts": parts}
+
+
 def translate_fragment(db, translate, ts, retry_translate, health):
     with db() as con:
         part = con.execute(
@@ -743,9 +763,7 @@ def translate_fragment(db, translate, ts, retry_translate, health):
             (ts,),
         ).fetchone()
         if not part:
-            row = con.execute("""SELECT id,original FROM press_revisions r WHERE lang NOT LIKE 'tr%' AND original!=''
-                AND original!=excerpt AND NOT EXISTS(SELECT 1 FROM press_chunked c WHERE c.revision=r.id)
-                ORDER BY id DESC LIMIT 1""").fetchone()
+            row = con.execute(UNCHUNKED + " ORDER BY id DESC LIMIT 1").fetchone()
             if not row:
                 return False
             original = row["original"]

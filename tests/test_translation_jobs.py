@@ -19,6 +19,47 @@ class TranslationQueueTests(unittest.TestCase):
         self.addCleanup(data.stop)
         app.initialize()
 
+    def test_unsplit_and_partly_translated_articles_count_once(self):
+        with app.db() as con:
+            body = "A full sentence. " * 80
+            for lang in ("en", "tr"):
+                community.store(
+                    con,
+                    f"https://example.org/{lang}",
+                    "example.org",
+                    lang,
+                    "Title",
+                    "Short",
+                    body,
+                    "",
+                    "feed",
+                    1,
+                    1,
+                )
+            revision, original = con.execute(
+                "SELECT id,original FROM press_revisions WHERE lang='en'"
+            ).fetchone()
+            parts = list(community.body_chunks(original))
+            self.assertGreater(len(parts), 1)
+            self.assertEqual(
+                community.pending_translations(con),
+                {"titles": 1, "excerpts": 1, "parts": len(parts)},
+            )
+            con.execute("INSERT INTO press_chunked VALUES(?)", (revision,))
+            con.executemany(
+                "INSERT INTO press_parts(revision,pos,length) VALUES(?,?,?)",
+                [(revision, pos, n) for pos, n in parts],
+            )
+            con.execute("UPDATE press_parts SET translation='Tamam' WHERE pos=0")
+            con.execute(
+                "INSERT INTO translation_tasks VALUES('press',?,0,3,'failed',0,'',1)",
+                (str(revision),),
+            )
+            self.assertEqual(
+                community.pending_translations(con),
+                {"titles": 0, "excerpts": 1, "parts": len(parts) - 1},
+            )
+
     def test_recovery_migration_schedules_failed_once_and_keeps_verified_text(self):
         with app.db() as con:
             con.execute("DELETE FROM state WHERE key='translation_recovery_v121'")

@@ -52,6 +52,7 @@
             <span id="count" role="status"></span>
           </div>
           <p class="tool-status" id="description"></p>
+          <p class="tool-status" id="translation-count" role="status"></p>
           <p class="tool-note warn" id="warning" hidden></p>
           <div class="tool-grid">
             <label
@@ -124,6 +125,7 @@
       </div>
       <div class="tool-panel">
         <p id="draft-warning" class="tool-note warn" hidden></p>
+        <div id="draft-links" aria-label="CVE bağlantıları" role="group"></div>
         <label>Konu<input id="subject" maxlength="200" /></label>
         <label>Mesaj<textarea id="body" rows="14"></textarea></label>
         <div class="tool-actions">

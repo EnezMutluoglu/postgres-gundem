@@ -1,5 +1,7 @@
-PostgreSQL, Patroni, etcd, HAProxy, PgBouncer, Keepalived, pgBackRest ve pgBadger için yüksek ve kritik güvenlik duyurularını servis ve sürüme göre inceleyebilirsiniz. CVE mailleri ekranında seçilen duyurular için Türkçe taslak oluşturabilir, düzenleyebilir ve alıcısız .eml dosyası indirebilirsiniz.
+CVE raporlarında ve mail taslaklarında CVE kaydına, güvenlik duyurusuna ve varsa yama bilgisine doğrudan ulaşabilirsiniz. HAProxy, etcd, Keepalived ve PgBouncer için 24 duyurunun sürüm bilgileri gözden geçirildi. Aynı seride doğrulanmış yama bulunmayan, desteği bitmiş HAProxy sürümleri için desteklenen bir seriye geçiş öneriliyor.
 
-Ayarlar’da yönetici parolasıyla giriş yaptıktan sonra tamamlanan çevirileri özgün metin ve Türkçe karşılıklarıyla arayabilirsiniz. Önceden onaylanan çeviriler korunur. Üst menü tüm sayfalarda aynı sırada ve kaydırma sırasında görünür kalır.
+Red Hat yayın dizininde bulunmayan VEX belgeleri Ayarlar’da ayrı gösteriliyor ve her gün yeniden kontrol ediliyor. Belgenin bulunmaması, RHEL paketinin güvenli olduğu anlamına gelmez.
 
-Yardımcı servis kayıtları NVD kapsamına bağlıdır. Dağıtımınızın geriye uyarladığı yamaları ve doğrulanmamış sürüm bilgilerini üreticinin duyurusundan kontrol edin.
+Ayarlar’da toplam çeviri kuyruğunu ve dış basında bekleyen başlık, özet ve makale bölümlerini görebilirsiniz. Katalog güncellemelerinde eşzamanlı veritabanı erişimi düzeltildi.
+
+İlk kurulumda yönetici parolanızı terminalde belirleyin. Güncelleme mevcut parolanızı korur.

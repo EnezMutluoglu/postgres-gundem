@@ -918,12 +918,15 @@ def pending_count(con):
     done = {
         r[0] for r in con.execute("SELECT original FROM texts WHERE translation <> ''")
     }
-    fallback = {
-        r[0]
-        for r in con.execute(
-            "SELECT ref FROM translation_tasks WHERE kind='official' AND status='failed'"
-        )
-    }
+    # Catalog descriptions and older revisions can exist only in the queue.
+    fallback = set()
+    for source, status in con.execute(
+        "SELECT ref,status FROM translation_tasks WHERE kind='official'"
+    ):
+        if status == "failed":
+            fallback.add(source)
+        else:
+            originals.add(source)
     return len(originals - done - fallback - EDITORIAL.keys())
 
 

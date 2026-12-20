@@ -18,6 +18,7 @@ from flask import abort, jsonify, request, session
 from werkzeug.security import check_password_hash
 
 from catalog import page_number, paging
+from community import pending_translations
 from news_search import fold
 
 
@@ -134,6 +135,7 @@ def register(web, data, model, database, pending_count):
                     "SELECT value FROM state WHERE key='translation_error'"
                 ).fetchone()
                 queue = pending_count(con)
+                press = pending_translations(con)
                 memory_entries = con.execute(
                     "SELECT count(*) FROM translation_memory"
                 ).fetchone()[0]
@@ -149,6 +151,7 @@ def register(web, data, model, database, pending_count):
         except (OSError, sqlite3.Error, ValueError):
             database_ok = False
             last = err = queue = fallback = next_retry = memory_entries = None
+            press = {}
             failures = []
         archives = sorted((data / "arsiv").glob("gundem-????-??.sqlite.gz"))
         return jsonify(
@@ -157,6 +160,8 @@ def register(web, data, model, database, pending_count):
             database=database_ok,
             last_scan=last,
             pending=queue,
+            press_pending=press,
+            total_pending=queue + sum(press.values()) if database_ok else None,
             original_only=fallback,
             failures=failures,
             next_retry=next_retry,

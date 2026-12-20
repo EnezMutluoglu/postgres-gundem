@@ -438,24 +438,38 @@ async function loadSources(
           [s.label || s.key, s.distro, s.release, s.arch, s.repo]
             .filter(Boolean)
             .join(" · "),
-          s.active_url || s.url
-            ? link(
-                s.active_url || s.url,
-                s.active_url && s.active_url !== s.url
-                  ? "Yedek kaynak"
-                  : "Birincil kaynak",
-              )
-            : null,
+          s.no_vex
+            ? link(s.index_url, "Red Hat yayın dizini")
+            : s.active_url || s.url
+              ? link(
+                  s.active_url || s.url,
+                  s.active_url && s.active_url !== s.url
+                    ? "Yedek kaynak"
+                    : "Birincil kaynak",
+                )
+              : null,
           dateText(s.retrieved),
           s.error ||
+            (s.no_vex && "VEX belgesi dizinde yok · RHEL etkisi bilinmiyor") ||
             (s.primary_error && "Yedek devrede · " + s.primary_error) ||
-            (s.no_stable_release && "GitHub’da henüz kararlı sürüm yayımlanmamış") ||
+            (s.no_stable_release &&
+              "GitHub’da henüz kararlı sürüm yayımlanmamış") ||
             (s.retrieved ? "Doğrulandı" : "İlk kontrol bekleniyor"),
         ]),
       );
     if (fail.length) {
       box.append(node("h3", "Kontrolü başarısız kaynaklar"), table(fail));
     }
+    const absent = data.sources.filter((s) => s.no_vex && !s.error);
+    if (absent.length)
+      box.append(
+        node(
+          "p",
+          "Bu sayfada " +
+            absent.length +
+            " CVE için Red Hat VEX belgesi yayımlanmamış. Belgeler günlük kontrol edilir.",
+        ),
+      );
     let shown = false;
     list.ontoggle = () => {
       if (list.open && !shown) {

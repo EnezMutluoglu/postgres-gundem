@@ -4,7 +4,9 @@ import hashlib
 import io
 import json
 import re
+import time
 import xml.etree.ElementTree as ET
+from functools import lru_cache
 from urllib.error import HTTPError
 from urllib.parse import urljoin, urlsplit
 
@@ -252,6 +254,21 @@ def pg_major_sources(major):
         yield from (s for s in rpm_sources((value,)) if s.get("pg") == value)
 
 
+VEX_ROOT = "https://security.access.redhat.com/data/csaf/v2/vex/"
+NO_VEX = "no-published-vex"
+
+
+@lru_cache(maxsize=1)
+def vex_index(hour):
+    # Many CVEs may be absent in the same scan. Share one validated listing.
+    paths = net.small(VEX_ROOT + "index.txt").decode("ascii").splitlines()
+    if not paths or not all(
+        re.fullmatch(r"(\d{4})/cve-\1-\d{4,}\.json", path) for path in paths
+    ):
+        raise ValueError("Red Hat VEX dizini okunamadı")
+    return frozenset(paths)
+
+
 def vex_source(cve):
     if not advisories.CVE.fullmatch(cve):
         raise ValueError("CVE kimliği geçersiz")
@@ -260,7 +277,7 @@ def vex_source(cve):
         "redhat-vex",
         "vex:" + cve,
         "Red Hat",
-        f"https://security.access.redhat.com/data/csaf/v2/vex/{cve.split('-')[1]}/{cve.lower()}.json",
+        f"{VEX_ROOT}{cve.split('-')[1]}/{cve.lower()}.json",
         "advisories",
         "rhel",
         cve=cve,
@@ -269,7 +286,22 @@ def vex_source(cve):
 
 
 def vex(spec, url, previous):
-    checksum = net.small(url + ".sha256", 4096).decode().split()
+    path = url.removeprefix(VEX_ROOT)
+    hour = int(time.time()) // HOUR
+    if previous == NO_VEX and path not in vex_index(hour):
+        return NO_VEX, None
+    try:
+        checksum = net.small(url + ".sha256", 4096).decode().split()
+    except HTTPError as exc:
+        # Never replace signed evidence with an absence or swallow a listed 404.
+        if (
+            exc.code != 404
+            or previous not in (None, NO_VEX)
+            or url != spec["url"]
+            or path in vex_index(hour)
+        ):
+            raise
+        return NO_VEX, None
     if not checksum or not re.fullmatch("[0-9a-f]{64}", checksum[0]):
         raise ValueError("Red Hat VEX dosya özeti okunamadı")
     digest = checksum[0] + ":" + spec["_names_hash"]

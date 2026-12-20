@@ -147,7 +147,7 @@ def catalog_security_jobs(db):
                   UNION SELECT json_extract(f.data,'$.cve') FROM catalog_current c
                   JOIN catalog_facts f ON f.id=c.id JOIN catalog_sources s ON s.key=c.key
                   WHERE json_extract(s.spec,'$.kind')='advisories' AND
-                        coalesce(json_extract(s.spec,'$.driver'),'')!='redhat-vex'"""):
+                        coalesce(json_extract(s.spec,'$.driver'),'')!='redhat-vex'""").fetchall():
             if row[0] and re.fullmatch(r"CVE-\d{4}-\d{4,}", row[0]):
                 add_source(con, distro.vex_source(row[0]))
 
@@ -704,6 +704,7 @@ def fact_info(row):
 def source_info(row):
     key, raw, primary, active, checked, error, due, primary_error, token = row
     spec = json.loads(raw)
+    no_vex = spec.get("driver") == "redhat-vex" and token == distro.NO_VEX
     return dict(
         key=key,
         label=spec["label"],
@@ -714,6 +715,8 @@ def source_info(row):
         next_check=due,
         error=error,
         primary_error=primary_error,
+        no_vex=no_vex,
+        index_url=distro.VEX_ROOT + "index.txt" if no_vex else None,
         no_stable_release=key.startswith("project:") and token == feeds.NO_STABLE_RELEASE,
         **{k: spec.get(k, "") for k in ("distro", "release", "arch", "repo")},
     )
@@ -1069,8 +1072,9 @@ def register_admin(web, db, verify):
             sources = [
                 source_info(r)
                 for r in con.execute(
-                    f"SELECT {SOURCE_FIELDS} FROM catalog_sources ORDER BY (error IS NULL),key LIMIT ? OFFSET ?",
-                    (per, (page - 1) * per),
+                    f"""SELECT {SOURCE_FIELDS} FROM catalog_sources
+                        ORDER BY (error IS NULL),token IS NOT ?,key LIMIT ? OFFSET ?""",
+                    (distro.NO_VEX, per, (page - 1) * per),
                 )
             ]
             candidates = [

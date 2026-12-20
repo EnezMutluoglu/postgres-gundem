@@ -10,6 +10,7 @@ import unittest
 from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import Mock, patch
+from urllib.error import HTTPError
 
 import distro_advisories as advisories
 import distro_io as net
@@ -389,6 +390,29 @@ class DistributionSources(unittest.TestCase):
             packages.module_streams(io.BytesIO(raw)),
             {"postgresql-server-1:16.4-1.el9.x86_64": "postgresql:16"},
         )
+
+    @patch.object(net, "small")
+    def test_vex_absence_requires_valid_index_and_preserves_signed_data(self, small):
+        self.addCleanup(distro.vex_index.cache_clear)
+        spec = distro.vex_source("CVE-2026-1234")
+        url = spec["url"]
+        missing = HTTPError(url + ".sha256", 404, "missing", {}, None)
+        small.side_effect = [missing, b"2026/cve-2026-1235.json\n"]
+        self.assertEqual(distro.collect(spec, url), (distro.NO_VEX, None))
+        self.assertEqual(
+            distro.collect(spec, url, distro.NO_VEX), (distro.NO_VEX, None)
+        )
+        small.side_effect = [missing]
+        with self.assertRaises(HTTPError):
+            distro.collect(spec, url, "old-signed-data")
+        distro.vex_index.cache_clear()
+        small.side_effect = [missing, b"2026/cve-2026-1234.json\n"]
+        with self.assertRaises(HTTPError):
+            distro.collect(spec, url, distro.NO_VEX)
+        distro.vex_index.cache_clear()
+        small.side_effect = [missing, b"<html>not a listing</html>"]
+        with self.assertRaises(ValueError):
+            distro.collect(spec, url)
 
     def test_rhel_vex_never_promotes_eus_or_other_products_into_main(self):
         spec = distro.vex_source("CVE-2024-10979")

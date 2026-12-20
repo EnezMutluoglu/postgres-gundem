@@ -129,6 +129,14 @@
 #draft {
   width: min(750px, calc(100% - 24px));
 }
+#draft-links {
+  max-height: 8rem;
+  overflow: auto;
+  margin-bottom: 12px;
+}
+#draft-links .tools-nav {
+  padding: 6px;
+}
 #draft label {
   margin-bottom: 15px;
 }

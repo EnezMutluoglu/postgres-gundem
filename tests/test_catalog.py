@@ -641,6 +641,20 @@ class CatalogTests(unittest.TestCase):
             project["dependencies"], ["GEOS 3.10+, PostgreSQL 14-19, and libgmp"]
         )
 
+    def test_unpublished_vex_has_a_distinct_admin_status_and_no_advisory(self):
+        spec = catalog.distro.vex_source("CVE-2026-1234")
+        with self.db() as c:
+            catalog.add_source(c, spec)
+        catalog.publish(
+            self.db, spec, spec["url"], None, 100, catalog.distro.NO_VEX, None
+        )
+        row = self.client.get("/api/admin/catalog/sources").get_json()["sources"][0]
+        self.assertTrue(row["no_vex"])
+        self.assertTrue(row["index_url"].endswith("/index.txt"))
+        self.assertIsNone(row["error"])
+        with self.db() as c:
+            self.assertFalse(c.execute("SELECT 1 FROM catalog_current").fetchone())
+
     def test_vex_follows_official_and_other_publishers_once(self):
         with self.db() as c:
             c.execute("INSERT INTO items VALUES('CVE-2026-1234','security','{}')")

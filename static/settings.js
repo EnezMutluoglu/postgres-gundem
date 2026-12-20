@@ -74,7 +74,11 @@ async function refresh() {
     ["SQLite", s.database ? "Hazır" : "Hata"],
     ["Yerel model", s.model ? "Hazır" : "Yanıt bekleniyor"],
     ["Son başarılı tarama", date(s.last_scan)],
-    ["Resmî bültende çeviri bekleyen metin", s.pending],
+    ["Toplam bekleyen çeviri", s.total_pending],
+    ["Bülten, CVE, katalog ve arşiv metinleri", s.pending],
+    ["Dış basın · başlık", s.press_pending?.titles],
+    ["Dış basın · özet", s.press_pending?.excerpts],
+    ["Dış basın · makale bölümü", s.press_pending?.parts],
     [
       "Çeviri belleğindeki metin",
       panelCount("translations-panel", s.memory_entries),

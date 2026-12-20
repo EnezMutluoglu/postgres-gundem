@@ -49,8 +49,19 @@ class AdminTranslations(unittest.TestCase):
                     1,
                 )
             pairs = {"Titre": "Başlık", "Résumé": "Özet", "Contenu": "İçerik"}
+            with app.db() as con:
+                con.execute(
+                    "INSERT INTO translation_tasks VALUES('official','Old revision',0,0,'queued',0,'',NULL)"
+                )
+            status = client.get("/api/admin/status").json
+            self.assertEqual(status["pending"], 1)
+            self.assertEqual(
+                status["press_pending"], {"titles": 1, "excerpts": 1, "parts": 1}
+            )
+            self.assertEqual(status["total_pending"], 4)
             while community.translate_one(app.db, lambda text, lang: pairs[text]):
                 pass
+            self.assertEqual(client.get("/api/admin/status").json["total_pending"], 1)
             first = client.get(route).json
             second = client.get(route + "?page=2").json
             self.assertGreater(first["pages"], 1)

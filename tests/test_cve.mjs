@@ -47,6 +47,7 @@ test("drafts preserve per-series fixes, unknown patches, EOL and access conditio
     "Destek sona erdi",
     "Yüksek yetkili",
     "ek işlemleri",
+    "https://www.cve.org/CVERecord?id=CVE-2026-1234",
     item.url,
   ])
     assert.ok(single.body.includes(s), s);
@@ -58,6 +59,8 @@ test("drafts preserve per-series fixes, unknown patches, EOL and access conditio
         ...item,
         id: "CVE-2026-1235",
         service: "PgBouncer",
+        url: "https://nvd.nist.gov/vuln/detail/CVE-2026-1235",
+        fix_url: "https://www.pgbouncer.org/changelog.html",
         score: 8.9,
         pr: "N",
         matrix: [{ ...helper, fixed: "" }],
@@ -70,6 +73,27 @@ test("drafts preserve per-series fixes, unknown patches, EOL and access conditio
   assert.match(batch.body, /PgBouncer · CVE-2026-1235 · Yüksek/);
   assert.match(batch.body, /üreticiden doğrulayın/);
   assert.match(batch.body, /başarısız girişleri/);
+  for (const url of [
+    item.url,
+    "https://www.cve.org/CVERecord?id=CVE-2026-1235",
+    "https://nvd.nist.gov/vuln/detail/CVE-2026-1235",
+    "https://www.pgbouncer.org/changelog.html",
+  ])
+    assert.ok(batch.body.includes(url));
+});
+
+test("end-of-life branches direct users to migrate without inventing a fix", () => {
+  const item = {
+    id: "CVE-2023-40225",
+    service: "HAProxy",
+    score: 7.5,
+    url: "https://nvd.nist.gov/vuln/detail/CVE-2023-40225",
+    matrix: [{ affected: "2.5.x", fixed: "", unsupported: true }],
+  };
+  const { body } = draft([item], {});
+  assert.match(body, /2\.5\.x → Seri desteği sona erdi/);
+  assert.match(body, /https:\/\/www\.haproxy\.org\//);
+  assert.doesNotMatch(body, /üreticiden doğrulayın/);
 });
 
 test("EML preserves Turkish text and cannot add recipients through a subject line", () => {

@@ -90,6 +90,29 @@ class ServiceFeedTests(unittest.TestCase):
             feeds.advisory("etcd", self.cve)["matrix"][0]["fixed"], "3.3.11"
         )
 
+    def test_reviewed_branches_preserve_introduction_and_unpatched_series(self):
+        self.match.update(criteria="cpe:2.3:a:haproxy:haproxy:*:*:*:*:*:*:*:*")
+        self.cve.update(id="CVE-2023-25950", lastModified="2026-06-17T05:42:20.617")
+        rows = feeds.advisory("HAProxy", self.cve)["matrix"]
+        self.assertEqual(rows[0]["versionStartIncluding"], "2.6.1")
+        self.assertEqual([r["fixed"] for r in rows], ["2.6.8", "2.7.1"])
+        self.cve.update(id="CVE-2026-55203", lastModified="2026-10-26T00:10:00.150")
+        rows = feeds.advisory("HAProxy", self.cve)["matrix"]
+        self.assertEqual(rows[-2]["versionEndExcluding"], "3.3.11")
+        self.assertEqual(rows[-1]["fixed"], "3.4.1")
+        self.assertTrue(all(r.get("unsupported") for r in rows if not r["fixed"]))
+
+    def test_etcd_reviewed_advisory_explains_wider_range_until_nvd_changes(self):
+        self.cve.update(id="CVE-2018-1098", lastModified="2026-06-17T01:50:28.537")
+        self.match.pop("versionStartIncluding")
+        self.match.pop("versionEndExcluding")
+        self.match["versionEndIncluding"] = "3.3.1"
+        notice = feeds.advisory("etcd", self.cve)
+        self.assertEqual(notice["matrix"][0]["fixed"], "3.4.0")
+        self.assertIn("3.3.1", notice["fix_note"])
+        self.cve["lastModified"] = "updated"
+        self.assertEqual(feeds.advisory("etcd", self.cve)["matrix"][0]["fixed"], "")
+
     def test_unenriched_advisory_needs_a_verified_cna_product_and_version(self):
         product = {
             "vendor": "n/a",

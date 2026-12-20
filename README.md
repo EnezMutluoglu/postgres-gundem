@@ -8,7 +8,9 @@ PostgreSQL’in güvenlik duyurularını, etkilenen ve düzeltilen sürümleri, 
 
 PostgreSQL verileri saatte bir [resmî güvenlik dizininden](https://www.postgresql.org/support/security/) okunur. Yardımcı servisler başlangıçta ve ardından iki saatte bir [NVD API](https://nvd.nist.gov/developers/vulnerabilities) üzerinden kontrol edilir. Bir servis adının açıklamada geçmesi yeterli olmaz. Ürün ile sayısal sürüm aralığı NVD'nin CPE kayıtları veya CVE'yi yayımlayan kuruluşun yapılandırılmış verisiyle eşleşmelidir. PgBouncer için [sürüm notları](https://www.pgbouncer.org/changelog.html) da kontrol edilir. Eksik, tartışmalı veya henüz puanlanmamış kayıtlar kapsam dışında kalabilir. Boş liste güvenlik garantisi vermez. Dağıtımın geriye uyarladığı yamalar için paket sürümünü ayrıca doğrulayın.
 
-**CVE mailleri** (`/cve#mailler`) bölümünde tek bir kaydın taslağını açın veya birden fazla CVE seçip toplu taslak oluşturun. Konuyu ve mesajı düzenleyebilir, kopyalayabilir veya alıcısız `.eml` olarak indirebilirsiniz. Taslaklar yayımlanmış duyuruları ve önerilen giriş kontrollerini içerir. Panel şirket sistemlerine bağlanmaz, günlükleri okumaz ve e-posta göndermez.
+**CVE mailleri** (`/cve#mailler`) bölümünde tek bir kaydın taslağını açın veya birden fazla CVE seçip toplu taslak oluşturun. Konuyu ve mesajı düzenleyebilir, kopyalayabilir veya alıcısız `.eml` olarak indirebilirsiniz. Her taslak CVE kaydını, PostgreSQL veya NVD duyurusunu, varsa yama bağlantısını ve önerilen giriş kontrollerini içerir. Panel şirket sistemlerine bağlanmaz, günlükleri okumaz ve e-posta göndermez.
+
+**Red Hat VEX belgeleri** için [yayın dizininde](https://security.access.redhat.com/data/csaf/v2/vex/) bulunmayan kayıtlar Ayarlar’daki katalog kaynaklarında ayrı gösterilir. Panel bu kayıtları günlük olarak yeniden denetler. Bir belgenin eksik olması RHEL paketinin etkilenmediğini göstermez. Önceden doğrulanmış bir belgenin kaybolması veya dizinde listelenen bir belgenin alınamaması hata olarak gösterilir.
 
 Mevcut `gundem.sqlite` ilk açılışta otomatik güncellenir. PostgreSQL ana sürümleri ve düzeltmeleri mevcut bülten kayıtlarından gelir. Diğer servislerin son doğrulanmış CVE ve sürüm bilgileri `service_cves` tablosunda, kontrol sonuçları `sources` tablosunda tutulur. Ana kaynak okunamazsa önceki kayıtlar korunur. Seçilen kurulu sürüm ve taslaktaki kişisel düzenlemeler tarayıcıda kalır. Düzenlemeleri saklamak için pencereyi kapatmadan önce taslağı indirin.
 
@@ -48,22 +50,22 @@ Varsayılan çevirmen TranslateGemma 4B Q4_K_M, 40 DBA cümlesinin 38'inde tekni
 
 Linux ARM64 veya x86-64, Docker Engine ve Compose v2 gerekir. Kurucu sunucudaki Bash, Python 3.9+, OpenSSL 3, curl ve tar araçlarını kullanır. Model sunucunun işlemcisiyle çalışır. Ağırlıkları bellek eşleme ile açar ve bir seferde bir metin çevirir. Model ve SQLite yeni sürümlerde de aynı sunucu klasörlerinde kalır.
 
-**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.5.0 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
+**Hetzner sunucusuna doğrudan indirmek için** root terminalinde şu komutu çalıştırın. Kurucu v1.5.1 paketini doğrular, uygun yerel model varsa onu kullanır ve gerekirse modeli sunucuya indirir. İlk kurulumda panel yöneticisi için 6 ile 512 karakter arasında bir parola ister. Eski systemd paneli varsa hizmetlerini durdurur. Eski haber arşivi `/var/lib/postgres-gundem` altında kalır. Yeni Docker kurulumunun veri dizini `/srv/postgres-gundem/data` olur.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.5.0/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.5.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh
 ```
 
 Kurucu aynı Docker sunucusunda çalışan tek bir `cloudflare/cloudflared` bağlayıcısını otomatik seçer ve tünelin ağından paneli sınar. Birden fazla bağlayıcınız veya özel imajınız varsa `CLOUDFLARED_CONTAINER=konteyner-adı bash /root/postgres-gundem-kur.sh` kullanın. Mevcut Cloudflare rotasında **Type** değerini `HTTP`, **URL** değerini `postgres-gundem:8080` yapın. Bağlayıcı Compose ile yeniden oluşturuluyorsa aşağıdaki [Cloudflare Tunnel](#cloudflare-tunnel) ağ ayarını da uygulayın.
 
-Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.5.0 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.5.0)
+Root olarak aşağıdaki komutları çalıştırın. Adımlar v1.5.1 sürümüne sabitlenmiştir. İndirdiğiniz kurulum paketinin özetini sürüm sayfasındaki değerle de karşılaştırabilirsiniz. [Kararlı sürüm](https://github.com/EnezMutluoglu/postgres-gundem/releases/tag/v1.5.1)
 
 ```bash
 set -e
 cd /root
 mkdir -p postgres-gundem-kurulum
 cd postgres-gundem-kurulum
-url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.5.0
+url=https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.5.1
 curl -fLO "$url/kurulum.tar.gz"
 curl -fLO "$url/kurulum.tar.gz.sha256"
 sha256sum -c kurulum.tar.gz.sha256
@@ -78,7 +80,7 @@ Modeli başka makinede indirdiyseniz `bash get-model.sh /root/model.gguf` kullan
 Eski Hetzner Docker kurulumunda **Şimdi denetle** işlemi **HTTP 403 / rate limit exceeded** hatası veriyorsa root oturumunda aşağıdaki komutu bir kez çalıştırın. Betik sürüme sabitlenmiş paketi indirir, özetini doğrular ve yalnızca güncelleyici konteynerini yeniden başlatır. Bu sırada panel ve yerel model çalışmaya devam eder.
 
 ```bash
-curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.5.0/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
+curl -fL --retry 3 https://github.com/EnezMutluoglu/postgres-gundem/releases/download/v1.5.1/hetzner-kur.sh -o /root/postgres-gundem-kur.sh && bash /root/postgres-gundem-kur.sh --sadece-guncelleyici
 ```
 
 Ardından **Ayarlar → Şimdi denetle → Güncelle** adımlarını izleyin. Sonraki sürümleri de panelden denetleyebilirsiniz. Sürüm denetimi GitHub’ın herkese açık sürüm dosyalarını kullanır ve GitHub erişim anahtarı gerektirmez.

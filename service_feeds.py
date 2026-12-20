@@ -41,11 +41,63 @@ FIXES = re.compile(
 HAPROXY = "https://www.haproxy.com/blog/"
 REDHAT = "https://bugzilla.redhat.com/show_bug.cgi?id="
 AUGUST_FIXES = ("2.0.33", "2.2.31", "2.4.24", "2.6.15", "2.7.10", "2.8.2")
+H2_FIXES = ("2.2.16", "2.3.13", "2.4.3")
+JUNE_FIXES = ("2.4.36", "2.6.30", "2.8.25", "3.0.24", "3.2.20", "3.3.11", "3.4.1")
+JUNE_EOL = ("2.1", "2.2", "2.3", "2.5", "2.7", "2.9", "3.1")
+HA_LOG = "https://www.haproxy.org/download/{}/src/CHANGELOG"
 HAPROXY_BRANCHES = {
+    "CVE-2016-5360": (
+        "2026-06-17T00:49:16.987",
+        HA_LOG.format("1.6"),
+        ("1.6.6",),
+        (),
+    ),
+    "CVE-2018-10184": (
+        "2026-06-17T01:33:38.080",
+        HA_LOG.format("1.8"),
+        ("1.8.8",),
+        (),
+    ),
     "CVE-2018-14645": (
         "2026-06-17T01:41:21.767",
         REDHAT + "1630048",
         ("1.8.14",),
+        (),
+    ),
+    "CVE-2018-20102": (
+        "2026-06-17T01:52:17.227",
+        HA_LOG.format("1.8"),
+        ("1.7.12", "1.8.15"),
+        ("1.6",),
+    ),
+    "CVE-2018-20103": (
+        "2026-06-17T01:52:17.373",
+        HA_LOG.format("1.8"),
+        ("1.7.12", "1.8.15"),
+        ("1.6",),
+    ),
+    "CVE-2018-20615": (
+        "2026-06-17T01:53:11.713",
+        HA_LOG.format("1.8"),
+        ("1.8.17", "1.9.1"),
+        (),
+    ),
+    "CVE-2019-14241": (
+        "2026-06-17T02:18:01.490",
+        "https://github.com/haproxy/haproxy/issues/181",
+        ("1.9.9", "2.0.3"),
+        (),
+    ),
+    "CVE-2019-18277": (
+        "2026-06-17T02:24:44.453",
+        HA_LOG.format("2.0"),
+        ("1.6.15", "1.7.12", "1.8.22", "1.9.11", "2.0.6"),
+        ("1.4", "1.5"),
+    ),
+    "CVE-2019-19330": (
+        "2026-06-17T02:26:30.810",
+        HA_LOG.format("2.0"),
+        ("1.8.23", "1.9.13", "2.0.10"),
         (),
     ),
     "CVE-2020-11100": (
@@ -54,10 +106,18 @@ HAPROXY_BRANCHES = {
         ("1.8.25", "1.9.15", "2.0.14", "2.1.4"),
         (),
     ),
+    "CVE-2021-39240": ("2026-06-17T04:03:22.870", HA_LOG.format("2.4"), H2_FIXES, ()),
+    "CVE-2021-39242": ("2026-06-17T04:03:23.133", HA_LOG.format("2.4"), H2_FIXES, ()),
     "CVE-2021-40346": (
         "2026-06-17T04:06:46.193",
         HAPROXY + "september-2021-duplicate-content-length-header-fixed",
         ("2.0.25", "2.2.17", "2.3.14", "2.4.4"),
+        (),
+    ),
+    "CVE-2022-0711": (
+        "2026-06-17T04:21:06.570",
+        HA_LOG.format("2.4"),
+        ("2.0.28", "2.2.21", "2.3.18", "2.4.13", "2.5.2"),
         (),
     ),
     "CVE-2023-0836": (
@@ -71,6 +131,12 @@ HAPROXY_BRANCHES = {
         HAPROXY + "february-2023-header-parser-fixed",
         ("2.0.31", "2.2.29", "2.4.22", "2.5.12", "2.6.9", "2.7.3"),
         ("2.1", "2.3"),
+    ),
+    "CVE-2023-25950": (
+        "2026-06-17T05:42:20.617",
+        REDHAT + "2185854",
+        (("2.6.1", "2.6.8"), "2.7.1"),
+        (),
     ),
     "CVE-2023-40225": (
         "2026-06-17T06:16:49.587",
@@ -91,6 +157,48 @@ HAPROXY_BRANCHES = {
         HAPROXY + "cve-2024-45506",
         ("2.9.10", "3.0.4"),
         (),
+    ),
+    "CVE-2026-55203": (
+        "2026-10-26T00:10:00.150",
+        HA_LOG.format("3.4"),
+        JUNE_FIXES,
+        JUNE_EOL,
+    ),
+    "CVE-2026-55204": (
+        "2026-10-26T11:10:00.157",
+        HA_LOG.format("3.4"),
+        JUNE_FIXES,
+        ("1.8", "1.9", "2.0", *JUNE_EOL),
+    ),
+    "CVE-2026-90678": (
+        "2026-09-22T19:56:19.073",
+        HA_LOG.format("3.4"),
+        ("3.3.15", "3.4.5"),
+        (),
+    ),
+}
+KEEPALIVED_LOG = "https://github.com/acassen/keepalived/blob/v2.0.9/ChangeLog"
+REVIEWED_FIXES = {
+    ("Keepalived", "CVE-2018-19115"): (
+        "2026-06-17T01:48:48.193",
+        KEEPALIVED_LOG + "#L506",
+        "2.0.7",
+    ),
+    ("Keepalived", "CVE-2018-19045"): (
+        "2026-06-17T01:48:41.157",
+        KEEPALIVED_LOG + "#L90",
+        "2.0.9",
+    ),
+    ("PgBouncer", "CVE-2015-4054"): ("2026-06-17T00:26:42.040", PGBOUNCER_LOG, "1.5.5"),
+    ("etcd", "CVE-2018-1098"): (
+        "2026-06-17T01:50:28.537",
+        "https://github.com/advisories/GHSA-5gjm-fj42-x983",
+        "3.4.0",
+    ),
+    ("etcd", "CVE-2021-28235"): (
+        "2026-07-09T01:16:49.477",
+        "https://github.com/etcd-io/etcd/blob/main/CHANGELOG/CHANGELOG-3.4.md#v3425-2023-04-14",
+        "3.4.25",
     ),
 }
 ETCD_ADVISORY = "https://github.com/etcd-io/etcd/security/advisories/"
@@ -174,8 +282,10 @@ def version_key(version):
 
 def haproxy_branches(fixes, unsupported):
     rows = []
-    for fixed in fixes:
-        start = fixed.rsplit(".", 1)[0] + ".0"
+    for fix in fixes:
+        start, fixed = (
+            fix if isinstance(fix, tuple) else (fix.rsplit(".", 1)[0] + ".0", fix)
+        )
         rows.append(
             {
                 "affected": f"≥ {start} ve < {fixed}",
@@ -192,6 +302,7 @@ def haproxy_branches(fixes, unsupported):
                 "versionStartIncluding": branch + ".0",
                 "versionEndExcluding": f"{major}.{minor + 1}.0",
                 "fixed": "",
+                "unsupported": True,
             }
         )
     return sorted(rows, key=lambda r: version_key(r["versionStartIncluding"]))
@@ -284,13 +395,24 @@ def advisory(service, cve):
         if revision == cve.get("lastModified"):
             record["matrix"] = haproxy_branches(fixes, unsupported)
             record["fix_url"] = url
-    elif (
-        service == "HAProxy"
-        and key == "CVE-2022-0711"
-        and cve.get("lastModified") == "2026-06-17T04:21:06.570"
-    ):
-        versions.extend(haproxy_branches(("2.5.2",), ()))
-        record["fix_url"] = REDHAT + "2053666"
+    elif (service, key) in REVIEWED_FIXES:
+        revision, url, fixed = REVIEWED_FIXES[service, key]
+        if revision == cve.get("lastModified") and len(versions) == 1:
+            row = versions[0]
+            if key == "CVE-2018-1098":
+                row.clear()
+                row.update(versionEndExcluding=fixed, affected="< " + fixed)
+                record["fix_note"] = (
+                    "NVD 3.3.1 ve öncesini belirtir. Sürüm kontrolü GitHub güvenlik "
+                    "duyurusundaki daha geniş aralığı kapsar."
+                )
+            elif key == "CVE-2021-28235":
+                record["fix_note"] = (
+                    "NVD yalnız 3.4.10 sürümünü listeler. etcd sürüm notlarına göre "
+                    "düzeltme 3.4.25 ve 3.5.8 sürümlerinde yayımlandı."
+                )
+            row["fixed"] = fixed
+            record["fix_url"] = url
     elif service == "etcd" and key in ETCD_FIXES:
         url, fixes = ETCD_FIXES[key]
         for row in versions:
