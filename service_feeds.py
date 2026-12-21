@@ -20,7 +20,29 @@ PRODUCTS = {
     "Keepalived": {"keepalived", "acassen"},
     "pgBackRest": {"pgbackrest"},
     "pgBadger": {"pgbadger", "darold"},
+    "GitLab CE": {"gitlab", "gitlab inc."},
 }
+GITLAB_COMMUNITY = re.compile(
+    r"\b(?:CE|Community Editions?|Community and Enterprise Editions?)\b", re.IGNORECASE
+)
+GITLAB_ENTERPRISE = re.compile(r"\b(?:EE|Enterprise Editions?)\b", re.IGNORECASE)
+GITLAB_EXCLUDES_CE = re.compile(
+    r"\b(?:(?:EE|Enterprise Edition) only|(?:CE|Community Edition) is (?:not affected|unaffected)"
+    r"|does not affect (?:GitLab )?(?:CE|Community Edition))\b",
+    re.IGNORECASE,
+)
+GITLAB_CE_PRODUCTS = {
+    "gitlab ce",
+    "gitlab ce/ee",
+    "gitlab ee/ce",
+    "gitlab community edition",
+    "gitlab community and enterprise editions",
+    "gitlab community edition and gitlab enterprise edition",
+}
+GITLAB_PATCH = re.compile(
+    r"https://(?:docs\.gitlab\.com/releases/patches/|about\.gitlab\.com/(?:releases/|blog/)?\d{4}/\d\d/\d\d/)"
+    r"[a-z0-9-]*release[a-z0-9-]*\d[a-z0-9-]*/?"
+)
 PGBOUNCER_CNA = "f86ef6dc-4d3a-42ad-8f28-e6d5547a5007"
 PGBOUNCER_LOG = "https://www.pgbouncer.org/changelog.html"
 BOUNDS = {
@@ -225,9 +247,16 @@ def cpe_ranges(service, configurations):
                     or len(parts) != 13
                     or parts[:3] != ["cpe", "2.3", "a"]
                     or parts[3] not in PRODUCTS[service]
-                    or parts[4] != service.lower()
-                    or any(p not in ("*", "-") for p in parts[6:])
                 ):
+                    continue
+                if service == "GitLab CE":
+                    # CPE stores the GitLab edition in sw_edition, separately from product.
+                    if parts[4] != "gitlab" or parts[9] != "community":
+                        continue
+                    parts[9] = "*"
+                elif parts[4] != service.lower():
+                    continue
+                if any(p not in ("*", "-") for p in parts[6:]):
                     continue
                 bounds = {k: match[k] for k in BOUNDS if k in match}
                 if parts[5] == "*":
@@ -236,7 +265,23 @@ def cpe_ranges(service, configurations):
                     yield {"version": parts[5]}
 
 
-def cna_ranges(service, cve):
+def gitlab_ce_scope(cve, text):
+    # Some NVD community CPEs also appear on EE-only and standalone Runner advisories.
+    if GITLAB_EXCLUDES_CE.search(text) or (
+        GITLAB_ENTERPRISE.search(text) and not GITLAB_COMMUNITY.search(text)
+    ):
+        return False
+    products = {
+        product.get("product", "").casefold()
+        for source in cve.get("affected", [])
+        if source["source"] == cve["sourceIdentifier"]
+        for product in source["affectedData"]
+        if product.get("vendor", "").casefold() in PRODUCTS["GitLab CE"]
+    }
+    return not products or "gitlab" in products or bool(products & GITLAB_CE_PRODUCTS)
+
+
+def cna_ranges(service, cve, text=""):
     for source in cve.get("affected", []):
         if source["source"] != cve["sourceIdentifier"]:
             continue
@@ -251,6 +296,13 @@ def cna_ranges(service, cve):
                 vendor = "pgbouncer"
             if vendor == "haproxy technologies" and name == "haproxy community edition":
                 name = "haproxy"
+            if service == "GitLab CE":
+                if source["source"] != "cve@gitlab.com":
+                    continue
+                if name in GITLAB_CE_PRODUCTS or (
+                    name == "gitlab" and GITLAB_COMMUNITY.search(text)
+                ):
+                    name = "gitlab ce"
             if vendor not in PRODUCTS[service] or name != service.lower():
                 continue
             for row in product.get("versions", []):
@@ -309,8 +361,13 @@ def haproxy_branches(fixes, unsupported):
 
 
 def matrix(service, cve, text):
-    cna = list(cna_ranges(service, cve))
+    if service == "GitLab CE" and not gitlab_ce_scope(cve, text):
+        return []
+    cna = list(cna_ranges(service, cve, text))
     configs = cve.get("configurations")
+    if service == "GitLab CE" and any("versionEndExcluding" in r for r, _ in cna):
+        # GitLab's own CE ranges also cover newly published records awaiting CPE enrichment.
+        configs = None
     ranges = cpe_ranges(service, configs) if configs else (r for r, _ in cna)
     fixes = set()
     for sentence in re.split(r"(?<=\.)\s+", text):
@@ -390,7 +447,12 @@ def advisory(service, cve):
         "url": "https://nvd.nist.gov/vuln/detail/" + key,
         "matrix": versions,
     }
-    if service == "HAProxy" and key in HAPROXY_BRANCHES:
+    if service == "GitLab CE":
+        for reference in cve.get("references", []):
+            if GITLAB_PATCH.fullmatch(reference["url"]):
+                record["fix_url"] = reference["url"]
+                break
+    elif service == "HAProxy" and key in HAPROXY_BRANCHES:
         revision, url, fixes, unsupported = HAPROXY_BRANCHES[key]
         if revision == cve.get("lastModified"):
             record["matrix"] = haproxy_branches(fixes, unsupported)
@@ -477,16 +539,24 @@ def pgbouncer_fixes(rows):
 def collect(service):
     if service not in PRODUCTS:
         raise ValueError("Bilinmeyen servis")
-    url = API + service.lower()
+    # A full GitLab page exceeds the shared 4 MiB response limit.
+    url = API + (
+        "gitlab&resultsPerPage=500" if service == "GitLab CE" else service.lower()
+    )
     start = 0
     total = None
     rows = {}
     for _ in range(10):
         if start:
             time.sleep(6)
-        page = json.loads(
-            distro_io.small(url + (f"&startIndex={start}" if start else ""))
-        )
+        address = url + (f"&startIndex={start}" if start else "")
+        try:
+            raw = distro_io.small(address)
+        except TimeoutError:
+            # Retry only the timed-out page, respecting NVD's public request interval.
+            time.sleep(6)
+            raw = distro_io.small(address)
+        page = json.loads(raw)
         items = page["vulnerabilities"]
         if total is None:
             total = page["totalResults"]

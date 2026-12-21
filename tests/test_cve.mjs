@@ -1,6 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { matches, draft, messageFile } from "../static/cve-data.mjs";
+import {
+  matches,
+  draft,
+  messageFile,
+  installedVersion,
+} from "../static/cve-data.mjs";
 
 const pg = { major: "16", fixed: "16.10" };
 const helper = {
@@ -9,6 +14,24 @@ const helper = {
   versionEndExcluding: "1.26.2",
   fixed: "1.26.2",
 };
+
+test("GitLab CE filters package revisions and excludes the fixed release", () => {
+  const version = (s) => installedVersion("GitLab CE", s);
+  const branch = {
+    versionStartIncluding: "19.5",
+    versionEndExcluding: "19.5.6",
+  };
+  for (const input of ["19.5.5", "v19.5.5", "19.5.5-ce.0", "19.5.5-ce.0.el9"]) {
+    assert.equal(version(input), "19.5.5");
+    assert.ok(matches(branch, version(input)));
+  }
+  assert.ok(!matches(branch, version("19.5.6-ce.0")));
+  assert.ok(!matches(branch, version("19.4.9")));
+  for (const input of ["19.5.5-ee.0", "19.5", "19.5.5-rc1"])
+    assert.equal(version(input), null);
+  assert.equal(installedVersion("PostgreSQL", "16"), "16");
+  assert.equal(installedVersion("etcd", "19.5.5-ce.0"), null);
+});
 
 test("a patch excludes the fixed version and never spans PostgreSQL series", () => {
   for (const v of ["16", "16.0", "16.9"]) assert.ok(matches(pg, v));

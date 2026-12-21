@@ -88,7 +88,7 @@ class ServiceReportTests(unittest.TestCase):
             "matrix": [{"version": "1.2.3", "affected": "1.2.3", "fixed": ""}],
         }
         collect.side_effect = lambda name: (
-            [row] if name in ("etcd", "PgBouncer") else []
+            [row] if name in ("etcd", "PgBouncer", "GitLab CE") else []
         )
         service_reports.refresh(app.db, app.queue_official, app.source_status)
         app.initialize()
@@ -97,7 +97,9 @@ class ServiceReportTests(unittest.TestCase):
             {s["name"] for s in report["services"]},
             {"PostgreSQL", *service_feeds.PRODUCTS},
         )
-        self.assertEqual({i["service"] for i in report["items"]}, {"etcd", "PgBouncer"})
+        self.assertEqual(
+            {i["service"] for i in report["items"]}, {"etcd", "PgBouncer", "GitLab CE"}
+        )
         self.assertEqual(self.client.get("/api/bulletin").json["items"], [])
         with app.db() as con:
             self.assertEqual(app.pending_count(con), 1)

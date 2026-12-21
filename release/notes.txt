@@ -1,5 +1,5 @@
-Uzun sürüm notlarında model bir cümleyi birden fazla Türkçe cümleye ayırdığında özgün cümleyle bağlantı korunur. Böylece panel yeniden başlatıldığında talimat ve gerekçe denetimleri aynı metin parçalarını karşılaştırır.
+Güvenlik bölümünde Servisler listesine GitLab Community Edition eklendi. GitLab CE ve ortak CE/EE duyurularındaki yüksek ve kritik açıkları kurulu sürüme göre süzebilir, etkilenen sürüm aralıklarını, doğrulanabilen yama sürümlerini ve kaynak bağlantılarını inceleyebilirsiniz.
 
-Tanınan PostgreSQL günlük satırları, format() örnekleri ve bağlantılar çeviriden ayrı tutulur. Saat dilimi adları, yıl ifadeleri ve AND-NOT işleci denetlenir. İnceleme ekranında birleşik talimat denetimi başarısız olursa önerinin tamamı gösterilir.
+GitLab CE sürümünü 19.5.5 veya 19.5.5-ce.0 gibi bir paket sürümüyle girebilirsiniz. Seçtiğiniz kayıtları tek tek veya topluca e-posta taslağına ekleyebilirsiniz. GitLab sunucunuza erişim gerekmez.
 
-Yükseltmeden sonra sorunlu kayıtlar bir kez yeniden işlenir. Elle onaylanmış çeviriler ve mevcut makale bölümleri korunur. Veritabanını sıfırlamanız veya yeniden denemeyi elle başlatmanız gerekmez.
+NVD sorgularında zaman aşımına uğrayan sayfa bir kez daha denenir. Kontrol tamamlanamazsa son başarılı taramanın kayıtları korunur.

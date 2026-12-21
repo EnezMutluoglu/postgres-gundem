@@ -28,6 +28,80 @@ class ServiceFeedTests(unittest.TestCase):
             "configurations": [{"nodes": [self.node]}],
         }
 
+    def test_gitlab_ce_cpe_requires_community_and_rejects_conflicting_edition(self):
+        self.match["criteria"] = "cpe:2.3:a:gitlab:gitlab:*:*:*:*:community:*:*:*"
+        self.cve["descriptions"][0]["value"] = "An issue in GitLab."
+        self.assertEqual(
+            feeds.advisory("GitLab CE", self.cve)["matrix"][0]["fixed"], ""
+        )
+        for edition in ("enterprise", "*"):
+            with patch.dict(
+                self.match,
+                criteria=self.match["criteria"].replace("community", edition),
+            ):
+                self.assertIsNone(feeds.advisory("GitLab CE", self.cve))
+        for wording in (
+            "GitLab EE",
+            "GitLab Enterprise Edition",
+            "GitLab EE. GitLab CE is not affected.",
+        ):
+            self.cve["descriptions"][0]["value"] = "An issue in " + wording
+            self.assertIsNone(feeds.advisory("GitLab CE", self.cve))
+
+    @patch("service_feeds.distro_io.small")
+    def test_gitlab_ce_cna_before_cpe_enrichment_and_separate_branch_fixes(self, read):
+        url = "https://docs.gitlab.com/releases/patches/patch-release-gitlab-19-5-6-released/"
+        product = {
+            "vendor": "GitLab",
+            "product": "GitLab",
+            "defaultStatus": "unaffected",
+            "versions": [
+                {"version": start, "lessThan": end, "status": "affected"}
+                for start, end in [
+                    ("9.3", "19.3.9"),
+                    ("19.4", "19.4.8"),
+                    ("19.5", "19.5.6"),
+                ]
+            ],
+        }
+        self.cve.update(
+            id="CVE-2026-18241",
+            configurations=[],
+            sourceIdentifier="cve@gitlab.com",
+            affected=[{"source": "cve@gitlab.com", "affectedData": [product]}],
+            references=[
+                {"url": url.replace("gitlab.com", "gitlab.com.example")},
+                {"url": url},
+            ],
+            descriptions=[{"lang": "en", "value": "An issue in GitLab CE/EE."}],
+        )
+        read.return_value = json.dumps(
+            {
+                "format": "NVD_CVE",
+                "version": "2.0",
+                "startIndex": 0,
+                "totalResults": 1,
+                "vulnerabilities": [{"cve": self.cve}],
+            }
+        )
+        (notice,) = feeds.collect("GitLab CE")
+        read.assert_called_once_with(feeds.API + "gitlab&resultsPerPage=500")
+        self.assertEqual(notice["fix_url"], url)
+        self.assertEqual(
+            [r["fixed"] for r in notice["matrix"]], ["19.3.9", "19.4.8", "19.5.6"]
+        )
+        read.side_effect = [TimeoutError(), read.return_value]
+        with patch("service_feeds.time.sleep") as sleep:
+            self.assertEqual(feeds.collect("GitLab CE"), [notice])
+            sleep.assert_called_once_with(6)
+        self.cve["descriptions"][0]["value"] = "An issue in GitLab."
+        self.assertIsNone(feeds.advisory("GitLab CE", self.cve))
+        self.match["criteria"] = "cpe:2.3:a:gitlab:gitlab:*:*:*:*:community:*:*:*"
+        self.cve["configurations"] = [{"nodes": [self.node]}]
+        for product_name in ("GitLab Runner", "GitLab EE", "GitLab Shell"):
+            product["product"] = product_name
+            self.assertIsNone(feeds.advisory("GitLab CE", self.cve))
+
     def test_numeric_bounds_and_independent_fix_evidence(self):
         row = feeds.advisory("etcd", self.cve)
         self.assertEqual((row["pr"], row["score"], row["date"]), ("L", 7, "2026-07-14"))

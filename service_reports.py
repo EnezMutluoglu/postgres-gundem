@@ -21,6 +21,7 @@ ROLES = {
     "Keepalived": "Sanal IP ve proxy yüksek erişilebilirliği",
     "pgBackRest": "Yedekleme, WAL arşivleme ve zaman noktasına kurtarma",
     "pgBadger": "PostgreSQL günlük ve sorgu analizi",
+    "GitLab CE": "GitLab Community Edition · Kendi sunucunuzdaki GitLab kurulumu",
 }
 
 
